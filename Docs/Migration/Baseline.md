@@ -14,7 +14,20 @@
 | GameInstance | `/Game/Framework/GI_LastOutpostGameInstance` |
 | 이식 조사 대상 | `BP_WaveManager`, `BP_MonsterPool`, `WBP_WinEndMap` |
 
-위 항목은 프로젝트 설정과 에셋 목록에서 확인했다. 실제 점수 계산 그래프의 위치와 계산식은 에디터에서 확인한다.
+위 항목은 프로젝트 설정과 에셋 목록에서 확인했다.
+
+### 점수 입력과 결과 화면
+
+원본 에셋의 직렬화된 이름을 읽어 다음 조사 지점을 확인했다.
+
+| 에셋 | 확인한 심볼 |
+| --- | --- |
+| `/Game/Framework/GI_LastOutpostGameInstance` | `ResultAssaultAmmo`, `ResultPistolAmmo`, `ResultShotgunAmmo`, `ResultGrenadeCount`, `ResultAirStrikeCount` |
+| `/Game/Blueprints/UI/WinEndMap/WBP_WinEndMap` | 동일한 다섯 입력 이름, `ScoreAssult`, `ScorePistol`, `ScoreShotgun`, `ScoreGrenade`, `ScoreAirStrike`, `ScoreSum`, `ScoreSumText` |
+| `/Game/Maps/WinEndMap` | `WBP_WinEndMap` 참조 |
+| `/Game/Maps/GameMap` | `BP_WaveManager`, `BP_MonsterPool` 참조 |
+
+점수 실측은 소총·권총·샷건 잔탄을 각각 기록하고, 수류탄과 공습 잔량 및 표시된 합계를 함께 기록한다. 이름과 참조는 계산식, 실행 순서 또는 동작의 증거가 아니므로 점수 공식과 수치는 UE 5.7.4 에디터 및 실행에서 별도로 검증한다.
 
 ## UE 5.7.4 실행 비교표
 
