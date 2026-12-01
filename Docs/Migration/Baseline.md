@@ -28,7 +28,7 @@
 | `/Game/Maps/WinEndMap` | `WBP_WinEndMap` 참조 |
 | `/Game/Maps/GameMap` | `BP_WaveManager`, `BP_MonsterPool` 참조 |
 
-UE 5.7.4 (CL 51494982)의 Blueprint 컴파일 출력에서 `BP_Character.SaveResult`는 소총, 권총, 샷건별로 `CurrentClip + MaxClip`을 계산해 GameInstance에 저장한다. `WBP_WinEndMap`은 GameInstance의 잔여 자원에 아래 가중치를 곱한 뒤 정수 항목 점수 다섯 개를 합산해 `ScoreSumText`에 표시한다.
+UE 5.7.4 (CL 51494982)의 Blueprint 컴파일 출력에서 `BP_WaveManager.SaveResult`는 소총, 권총, 샷건별로 `CurrentClip + MaxClip`을 계산해 GameInstance에 저장한다. `WBP_WinEndMap`은 GameInstance의 잔여 자원에 아래 가중치를 곱한 뒤 정수 항목 점수 다섯 개를 합산해 `ScoreSumText`에 표시한다.
 
 | 입력 순서 | 자원 | 단위당 점수 |
 | ---: | --- | ---: |
