@@ -1,7 +1,7 @@
 <img width="1920" height="1080" alt="StartImage_1920x1080" src="https://github.com/user-attachments/assets/4dab05c1-89cc-4385-8a56-81655b0d5285" />
 
 # Last Outpost
-![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.7-0E1128?logo=unrealengine)
+![Unreal Engine](https://img.shields.io/badge/Unreal%20Engine-5.8-0E1128?logo=unrealengine)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?logo=windows)
 ![Version](https://img.shields.io/badge/Version-v1.0.0-brightgreen)
 
@@ -21,13 +21,19 @@
 
 단순히 모든 적을 처치하는 것뿐 아니라, **탄약과 수류탄, 항공폭격을 적게 사용할수록 더 높은 점수**를 얻도록 설계했습니다.
 
+## C++ 이식
+
+승리 점수, 웨이브 진행, 몬스터 풀을 C++로 이식했습니다. 기존 맵과 Blueprint UI를 사용해 원본 대비 점수 9건, 5웨이브의 총 121개체 스폰, 몬스터 재사용과 재시작을 검증했습니다.
+
+[포트폴리오 사례](./Docs/Migration/Portfolio.md) · [최종 Windows 검증](./Docs/Migration/FinalValidation.md) · [AI 이식 CLI](./Docs/Migration/AIMigrationTool.md)
+
 ## 프로젝트 정보
 
 | 항목 | 내용 |
 | --- | --- |
 | 장르 | TPS / Wave Defense / Action |
-| 엔진 | Unreal Engine 5.7.4 |
-| 개발 방식 | Blueprint Only |
+| 엔진 | Unreal Engine 5.8.3 (이식 기준 5.7.4) |
+| 개발 방식 | Blueprint + C++ |
 | 플레이 인원 | 싱글플레이 |
 | 개발 인원 | 1인 개발 |
 | 개발 기간 | 2026.07.03 ~ 2026.07.18 |
@@ -203,7 +209,7 @@ Object Pool 대기
 
 ### 에디터에서 실행
 
-1. Unreal Engine **5.7.4**를 설치합니다.
+1. Unreal Engine **5.8.3**과 C++ 빌드가 가능한 Visual Studio 및 Windows SDK를 설치합니다.
 2. 저장소를 Clone하거나 ZIP 파일로 내려받습니다.
 3. 프로젝트 폴더의 `.uproject` 파일을 실행합니다.
 4. Unreal Editor에서 `StartMap`을 엽니다.
@@ -211,12 +217,14 @@ Object Pool 대기
 
 ### 패키징된 버전 실행
 
-배포 페이지에 압축을 해제한 뒤 `LastOutpost.exe`를 실행합니다.
+이식본을 패키징한 뒤 Windows 폴더의 `DefenceSurvival.exe`를 실행합니다. 실행 파일과 함께 생성된 폴더 구조를 유지합니다. [패키징과 검증](./Docs/Migration/FinalValidation.md)
+
+기존 배포판은 배포 페이지에서 다운로드해 압축을 해제한 뒤 `LastOutpost.exe`를 실행합니다.
 
 ## 사용 기술
 
-- Unreal Engine 5.7.4
-- Blueprint
+- Unreal Engine 5.8.3
+- Blueprint 및 C++
 - Behavior Tree / Blackboard
 - AI Controller
 - Animation Blueprint / Animation Montage / Anim Notify
