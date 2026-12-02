@@ -9,7 +9,7 @@ namespace
 {
 using namespace OutpostBlueprint;
 
-FName BlackboardKey(const UObject* Node, FName FieldName)
+FName MonsterBlackboardKey(const UObject* Node, FName FieldName)
 {
     const auto* Field = FindFProperty<FStructProperty>(Node->GetClass(), FieldName);
     return Field && Field->Struct == FBlackboardKeySelector::StaticStruct()
@@ -29,19 +29,19 @@ void UOutpostMonsterTargetService::UpdateNativeMonsterTarget(AAIController* Cont
     if (!Monster || !Board) return;
 
     auto* Target = Monster->FindNativeMonsterTarget();
-    const FName TargetKey = BlackboardKey(this, TEXT("KeyTargetActor"));
+    const FName TargetKey = MonsterBlackboardKey(this, TEXT("KeyTargetActor"));
     Board->SetValueAsObject(TargetKey, Target);
     SetObject(Monster, TEXT("TargetActor"), Target);
     if (!Target) return;
-    Board->SetValueAsFloat(BlackboardKey(this, TEXT("KeyDistance")), Monster->GetDistanceTo(Target));
-    Board->SetValueAsFloat(BlackboardKey(this, TEXT("KeyAttackRange")), Number(Monster, TEXT("AttackRange")));
+    Board->SetValueAsFloat(MonsterBlackboardKey(this, TEXT("KeyDistance")), Monster->GetDistanceTo(Target));
+    Board->SetValueAsFloat(MonsterBlackboardKey(this, TEXT("KeyAttackRange")), Number(Monster, TEXT("AttackRange")));
 }
 
 bool UOutpostMonsterRangeDecorator::IsNativeMonsterInRange(AAIController* Controller, APawn* Pawn) const
 {
     const auto* Monster = Cast<AOutpostMonster>(Pawn);
     const auto* Board = Controller ? Controller->GetBlackboardComponent() : nullptr;
-    const auto* Target = Board ? Cast<AActor>(Board->GetValueAsObject(BlackboardKey(this, TEXT("KeyTargetActor")))) : nullptr;
+    const auto* Target = Board ? Cast<AActor>(Board->GetValueAsObject(MonsterBlackboardKey(this, TEXT("KeyTargetActor")))) : nullptr;
     return Monster && IsValid(Target) && Monster->GetDistanceTo(Target) <= Number(Monster, TEXT("AttackRange"));
 }
 

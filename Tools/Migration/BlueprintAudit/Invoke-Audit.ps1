@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)] [string] $PackageSeed,
-    [string] $Engine = 'C:/Program Files/Epic Games/UE_5.8/Engine'
+    [string] $Engine = 'C:/Program Files/Epic Games/UE_5.8/Engine',
+    [string] $CommandletSource = $PSScriptRoot,
+    [ValidateSet('Audit', 'Inspect', 'DryRun')] [string] $Mode = 'Audit'
 )
 $ErrorActionPreference = 'Stop'
 $seed = (Resolve-Path -LiteralPath $PackageSeed).Path
@@ -23,7 +25,7 @@ try {
     New-Item -Path $logDir -ItemType Directory -Force | Out-Null
     if ($seed -ne $input) { Copy-Item -LiteralPath $seed -Destination $input -Force }
     foreach ($path in $temporary) {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot (Split-Path -Leaf $path)) -Destination $path
+        Copy-Item -LiteralPath (Join-Path $CommandletSource (Split-Path -Leaf $path)) -Destination $path
     }
     $rulesText = [IO.File]::ReadAllText($rules)
     if (!$rulesText.Contains('        PCHUsage')) { throw 'Could not identify the Build.cs insertion point.' }
@@ -35,12 +37,13 @@ try {
     $buildTool = Join-Path $Engine 'Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.dll'
     & $dotnet.FullName $buildTool DefenceSurvivalEditor Win64 Development "-Project=$project" -WaitMutex -NoUBA "-Log=$logDir/BlueprintAuditBuild.log"
     if ($LASTEXITCODE) { throw "Editor build failed ($LASTEXITCODE)." }
-    if (Test-Path -LiteralPath $output) { Remove-Item -LiteralPath $output }
+    if ($Mode -eq 'Audit' -and (Test-Path -LiteralPath $output)) { Remove-Item -LiteralPath $output }
     $arguments = '"{0}" -run=OutpostScoreGraph -unattended -NullRHI -NoSound -EnablePlugins=AudioModulation -abslog="{1}"' -f $project,$log
+    if ($Mode -ne 'Audit') { $arguments += " -$Mode" }
     $process = Start-Process -FilePath (Join-Path $Engine 'Binaries/Win64/UnrealEditor-Cmd.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()
-    if ($process.ExitCode -or !(Test-Path -LiteralPath $output)) { throw "Blueprint audit failed ($($process.ExitCode)). See $log." }
-    Get-Item -LiteralPath $output
+    if ($process.ExitCode -or ($Mode -eq 'Audit' -and !(Test-Path -LiteralPath $output))) { throw "Blueprint audit failed ($($process.ExitCode)). See $log." }
+    if ($Mode -eq 'Audit') { Get-Item -LiteralPath $output }
 }
 finally {
     [IO.File]::WriteAllBytes($rules, $original)

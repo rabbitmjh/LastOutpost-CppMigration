@@ -8,6 +8,7 @@
 #include "OutpostBlueprintInterop.h"
 #include "OutpostWeapon.h"
 #include "PlayMontageCallbackProxy.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -18,6 +19,7 @@ const FName Selection = TEXT("IsSelectingWeapon");
 const FName Holstering = TEXT("isHolstering?");
 const FName ActiveWeaponField = TEXT("ActiveWeapon");
 const FName TargetWeaponField = TEXT("TargetWeapon");
+constexpr uint8 UnarmedSlot = UE_ARRAY_COUNT(WeaponSlots);
 
 FName SlotFor(const AOutpostWeapon* Weapon)
 {
@@ -103,17 +105,22 @@ void AOutpostPlayerCharacter::SelectNativeWeapon(uint8 Slot)
         BeginNativeWeaponChange(Weapon);
 }
 
+void AOutpostPlayerCharacter::SelectGrenade()
+{
+    if (!CanChangeNativeWeapon() || OutpostBlueprint::EnumValue(this, TEXT("WeaponType")) == UnarmedSlot ||
+        OutpostBlueprint::Read<FIntProperty>(this, TEXT("GrenadeCount"), 0) <= 0 || !GrenadePreviewMaterial ||
+        !UnarmedAnimationClass)
+        return;
+
+    OutpostBlueprint::SetEnumValue(this, TEXT("WeaponType"), UnarmedSlot);
+    BeginNativeWeaponChange(nullptr);
+}
+
 void AOutpostPlayerCharacter::PickupNativeWeapon()
 {
-    auto* Weapon = Object<AOutpostWeapon>(this, TargetWeaponField);
-    if (Flag(this, Selection) && EnumValue(this, TEXT("WeaponType")) == 3 && !IsValid(Weapon) && !Flag(this, Holstering))
-    {
-        BeginNativeWeaponChange(nullptr);
-        return;
-    }
     if (!CanChangeNativeWeapon()) return;
     ScanNativePickup();
-    Weapon = Object<AOutpostWeapon>(this, TargetWeaponField);
+    auto* Weapon = Object<AOutpostWeapon>(this, TargetWeaponField);
     if (IsValid(Weapon) && !Weapon->GetOwner() && !SlotFor(Weapon).IsNone())
         BeginNativeWeaponChange(Weapon);
 }
@@ -205,10 +212,23 @@ void AOutpostPlayerCharacter::FollowNativeHolster(FName)
             }
         }
     }
-    else if (EnumValue(this, TEXT("WeaponType")) == 3)
+    else if (EnumValue(this, TEXT("WeaponType")) == UnarmedSlot)
     {
         HolsterNativeWeapon();
         SetObject(this, ActiveWeaponField, nullptr);
+        // A montage callback can run during mesh evaluation, when animation class changes are rejected.
+        GetWorldTimerManager().SetTimerForNextTick(this, &AOutpostPlayerCharacter::FinishNativeGrenadeSelection);
+        return;
+    }
+    FinishNativeWeaponChange(NAME_None);
+}
+
+void AOutpostPlayerCharacter::FinishNativeGrenadeSelection()
+{
+    if (!Flag(this, TEXT("isDead")) && UnarmedAnimationClass)
+    {
+        GetMesh()->SetAnimInstanceClass(UnarmedAnimationClass);
+        AimNativeGrenade();
     }
     FinishNativeWeaponChange(NAME_None);
 }

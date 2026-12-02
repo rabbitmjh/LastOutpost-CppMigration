@@ -23,7 +23,7 @@ UClass* WidgetClass(UObject* Owner, FName Field)
     return Property ? Property->PropertyClass.Get() : nullptr;
 }
 
-int32 Integer(const UObject* Owner, FName Field)
+int32 UIInteger(const UObject* Owner, FName Field)
 {
     return Read<FIntProperty>(Owner, Field, 0);
 }
@@ -125,8 +125,8 @@ void UOutpostMenu::ShowNativeScore()
 {
     auto* Game = GetGameInstance();
     if (!Game) return;
-    const int32 Counts[] = {Integer(Game, TEXT("ResultAssaultAmmo")), Integer(Game, TEXT("ResultPistolAmmo")),
-        Integer(Game, TEXT("ResultShotgunAmmo")), Integer(Game, TEXT("ResultGrenadeCount")), Integer(Game, TEXT("ResultAirStrikeCount"))};
+    const int32 Counts[] = {UIInteger(Game, TEXT("ResultAssaultAmmo")), UIInteger(Game, TEXT("ResultPistolAmmo")),
+        UIInteger(Game, TEXT("ResultShotgunAmmo")), UIInteger(Game, TEXT("ResultGrenadeCount")), UIInteger(Game, TEXT("ResultAirStrikeCount"))};
     int32 Scores[5] = {};
     int32 Total = 0;
     UOutpostScoreLibrary::CalculateVictoryScore(Counts[0], Counts[1], Counts[2], Counts[3], Counts[4],
@@ -139,7 +139,7 @@ void UOutpostMenu::ShowNativeScore()
     {
         Write<FIntProperty>(this, Values[Index], Scores[Index]);
         SetNativeScoreLine(Names[Index], Index == 4 ? TEXT("회") : TEXT("개"), Scores[Index], Counts[Index],
-            Integer(this, Weights[Index]), Object<UTextBlock>(this, Labels[Index]));
+            UIInteger(this, Weights[Index]), Object<UTextBlock>(this, Labels[Index]));
     }
     Write<FIntProperty>(this, TEXT("ScoreSum"), Total);
     if (auto* Label = Object<UTextBlock>(this, TEXT("ScoreSumText")))

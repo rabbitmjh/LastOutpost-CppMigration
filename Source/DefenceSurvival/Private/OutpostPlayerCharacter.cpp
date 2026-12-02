@@ -7,6 +7,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/TimelineComponent.h"
+#include "Curves/CurveFloat.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -25,6 +26,55 @@ namespace
     using OutpostBlueprint::Object;
     using OutpostBlueprint::Structure;
     using OutpostBlueprint::Write;
+}
+
+void AOutpostPlayerCharacter::OnConstruction(const FTransform& Transform)
+{
+    Super::OnConstruction(Transform);
+    if (auto* Hair = Object<USkeletalMeshComponent>(this, TEXT("Hair")))
+        Hair->SetLeaderPoseComponent(GetMesh());
+}
+
+void AOutpostPlayerCharacter::BeginPlay()
+{
+    Super::BeginPlay();
+    using namespace OutpostBlueprint;
+    if (auto* PC = Cast<APlayerController>(GetController())) PC->bShowMouseCursor = false;
+    Write<FDoubleProperty>(this, TEXT("curentHealth"), Number(this, TEXT("maxHealth"), 120.0));
+    Write<FBoolProperty>(this, TEXT("isDead"), false);
+    if (auto* First = Object<UCameraComponent>(this, TEXT("FPS_Camera")))
+        WriteStructure(this, TEXT("FPS_cameraLocation"), First->GetRelativeTransform());
+    SetObject(this, TEXT("CameraActive"), Object<UCameraComponent>(this, TEXT("TPS_camera")));
+    if (RadialBlurMaterial)
+        SetObject(this, TEXT("M_RadialBlur"), UMaterialInstanceDynamic::Create(RadialBlurMaterial, this));
+    InitializeNativeWeapons();
+    InitializeNativeHelpPopup();
+
+    if (auto* Track = Object<UTimelineComponent>(this, TEXT("crouch")))
+    {
+        FOnTimelineEvent Update;
+        Update.BindDynamic(this, &AOutpostPlayerCharacter::UpdateCrouchTimeline);
+        Track->SetTimelinePostUpdateFunc(Update);
+    }
+    if (auto* Track = Object<UTimelineComponent>(this, TEXT("stand")))
+    {
+        FOnTimelineEvent Update;
+        Update.BindDynamic(this, &AOutpostPlayerCharacter::UpdateStandTimeline);
+        Track->SetTimelinePostUpdateFunc(Update);
+    }
+}
+
+void AOutpostPlayerCharacter::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    Write<FDoubleProperty>(this, TEXT("deltaTime"), static_cast<double>(DeltaSeconds));
+    if (Flag(this, TEXT("isDead"))) return;
+    OutpostBlueprint::InvokeNoArgs(this, TEXT("footSteps"));
+    UpdateNativeAimOffsets();
+    UpdateNativeFirstPersonCamera();
+    ScanNativePickup();
+    UpdateNativeAirStrikePreview();
+    UpdateNativeGrenadePreview();
 }
 
 void AOutpostPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Input)
@@ -52,6 +102,31 @@ void AOutpostPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Input)
     Bind(TEXT("IA_Leaning_Left"), ETriggerEvent::Completed, &AOutpostPlayerCharacter::ClearLean);
     Bind(TEXT("IA_Leaning_Right"), ETriggerEvent::Started, &AOutpostPlayerCharacter::LeanRight);
     Bind(TEXT("IA_Leaning_Right"), ETriggerEvent::Completed, &AOutpostPlayerCharacter::ClearLean);
+    Bind(TEXT("IA_ShootBullet"), ETriggerEvent::Started, &AOutpostPlayerCharacter::HandleNativeAttackPressed);
+    Bind(TEXT("IA_ShootBullet"), ETriggerEvent::Completed, &AOutpostPlayerCharacter::StopNativeWeaponFire);
+    Bind(TEXT("IA_PickUp"), ETriggerEvent::Started, &AOutpostPlayerCharacter::PickupNativeWeapon);
+    Bind(TEXT("IA_ReloadingWeapon"), ETriggerEvent::Started, &AOutpostPlayerCharacter::ReloadNativeActiveWeapon);
+    Bind(TEXT("IA_SelectFirstWeapon"), ETriggerEvent::Started, &AOutpostPlayerCharacter::SelectFirstWeapon);
+    Bind(TEXT("IA_SelectSecondWeapon"), ETriggerEvent::Started, &AOutpostPlayerCharacter::SelectSecondWeapon);
+    Bind(TEXT("IA_SelectThirdWeapon"), ETriggerEvent::Started, &AOutpostPlayerCharacter::SelectThirdWeapon);
+    Bind(TEXT("IA_SelectGrenade"), ETriggerEvent::Started, &AOutpostPlayerCharacter::SelectGrenade);
+    Bind(TEXT("IA_AirStrike"), ETriggerEvent::Started, &AOutpostPlayerCharacter::AimNativeAirStrike);
+    Bind(TEXT("IA_Popup"), ETriggerEvent::Started, &AOutpostPlayerCharacter::ShowNativeHelpPopup);
+    Bind(TEXT("IA_Popup"), ETriggerEvent::Completed, &AOutpostPlayerCharacter::HideNativeHelpPopup);
+}
+
+void AOutpostPlayerCharacter::SelectFirstWeapon() { SelectNativeWeapon(0); }
+void AOutpostPlayerCharacter::SelectSecondWeapon() { SelectNativeWeapon(1); }
+void AOutpostPlayerCharacter::SelectThirdWeapon() { SelectNativeWeapon(2); }
+
+void AOutpostPlayerCharacter::ApplyTouchMove(FVector2D Axis)
+{
+    Move(FInputActionValue(Axis));
+}
+
+void AOutpostPlayerCharacter::ApplyTouchLook(FVector2D Axis)
+{
+    if (!Flag(this, TEXT("isDead"))) Look(FInputActionValue(Axis));
 }
 
 void AOutpostPlayerCharacter::Move(const FInputActionValue& Value)
@@ -260,6 +335,23 @@ void AOutpostPlayerCharacter::ApplyNativeCrouchHeight(float Height)
 {
     if (auto* Arm = Object<USpringArmComponent>(this, TEXT("SpringArm")))
         Arm->SetRelativeLocation(FVector(0.0, 0.0, Height));
+}
+
+void AOutpostPlayerCharacter::UpdateCrouchTimeline() { UpdateCrouchHeightFromTimeline(TEXT("crouch")); }
+void AOutpostPlayerCharacter::UpdateStandTimeline() { UpdateCrouchHeightFromTimeline(TEXT("stand")); }
+
+void AOutpostPlayerCharacter::UpdateCrouchHeightFromTimeline(FName Name)
+{
+    if (Object<UTimelineComponent>(this, Name))
+    {
+        const FString Prefix = Name.ToString() + TEXT("_arm_");
+        for (TFieldIterator<FFloatProperty> Field(GetClass()); Field; ++Field)
+            if (Field->GetName().StartsWith(Prefix))
+            {
+                ApplyNativeCrouchHeight(Field->GetPropertyValue_InContainer(this));
+                break;
+            }
+    }
 }
 
 void AOutpostPlayerCharacter::HandleNativeAttackPressed()

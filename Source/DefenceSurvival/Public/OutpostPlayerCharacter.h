@@ -22,6 +22,15 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Weapon")
     TSubclassOf<UAnimInstance> ArmedAnimationClass;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+    TSubclassOf<UAnimInstance> UnarmedAnimationClass;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Player")
+    TObjectPtr<class UMaterialInterface> RadialBlurMaterial;
+
+    void ApplyTouchMove(FVector2D Axis);
+    void ApplyTouchLook(FVector2D Axis);
+
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void StartNativeWeaponFire();
 
@@ -102,6 +111,9 @@ public:
     void ApplyNativeCrouchHeight(float Height);
 
 protected:
+    virtual void OnConstruction(const FTransform& Transform) override;
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 private:
@@ -129,6 +141,16 @@ private:
     void StartBoost();
     void StopBoost();
     void ToggleCrouch();
+    UFUNCTION()
+    void UpdateCrouchTimeline();
+    UFUNCTION()
+    void UpdateStandTimeline();
+    void UpdateCrouchHeightFromTimeline(FName Name);
+    void SelectFirstWeapon();
+    void SelectSecondWeapon();
+    void SelectThirdWeapon();
+    void SelectGrenade();
+    void FinishNativeGrenadeSelection();
     void ToggleCamera();
     void ToggleAim();
     void LeanLeft();
