@@ -5,6 +5,7 @@
 #include "OutpostPlayerCharacter.generated.h"
 
 class UInputAction;
+class UAnimInstance;
 struct FInputActionValue;
 
 UCLASS()
@@ -15,6 +16,27 @@ class DEFENCESURVIVAL_API AOutpostPlayerCharacter : public ACharacter
 public:
     UPROPERTY(EditDefaultsOnly, Category = "Player Input")
     TMap<FName, TObjectPtr<UInputAction>> NativeActions;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+    TSubclassOf<UAnimInstance> ArmedAnimationClass;
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void StartNativeWeaponFire();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void StopNativeWeaponFire();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void ReloadNativeActiveWeapon();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void SelectNativeWeapon(uint8 Slot);
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void AttachNativeWeapon();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void HolsterNativeWeapon();
 
     virtual float TakeDamage(float Damage, const FDamageEvent& Event,
         AController* InstigatorController, AActor* DamageCauser) override;

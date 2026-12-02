@@ -1,6 +1,7 @@
 #include "OutpostPlayerCharacter.h"
 
 #include "Animation/AnimMontage.h"
+#include "Engine/World.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -15,54 +16,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "OutpostBlueprintInterop.h"
+#include "OutpostWeapon.h"
 
 namespace
 {
-    // The remaining weapon and animation Blueprint graphs still consume these fields.
-    template<typename Property, typename Value>
-    Value Read(const UObject* Target, FName Name, Value Fallback)
-    {
-        if (IsValid(Target))
-        {
-            if (const auto* Field = FindFProperty<Property>(Target->GetClass(), Name))
-                return Field->GetPropertyValue_InContainer(Target);
-        }
-        return Fallback;
-    }
-
-    double Number(const UObject* Target, FName Name, double Fallback = 0.0)
-    {
-        return Read<FDoubleProperty>(Target, Name, Fallback);
-    }
-
-    bool Flag(const UObject* Target, FName Name)
-    {
-        return Read<FBoolProperty>(Target, Name, false);
-    }
-
-    template<typename T>
-    T* Object(const UObject* Target, FName Name)
-    {
-        if (IsValid(Target))
-        {
-            if (const auto* Field = FindFProperty<FObjectPropertyBase>(Target->GetClass(), Name))
-                return Cast<T>(Field->GetObjectPropertyValue_InContainer(Target));
-        }
-        return nullptr;
-    }
-
-    template<typename T>
-    T* Structure(UObject* Target, FName Name)
-    {
-        if (IsValid(Target))
-        {
-            if (const auto* Field = FindFProperty<FStructProperty>(Target->GetClass(), Name);
-                Field && Field->Struct == TBaseStructure<T>::Get())
-                return Field->ContainerPtrToValuePtr<T>(Target);
-        }
-        return nullptr;
-    }
-
+    using OutpostBlueprint::Flag;
+    using OutpostBlueprint::Number;
+    using OutpostBlueprint::Object;
+    using OutpostBlueprint::Structure;
     using OutpostBlueprint::Write;
 }
 
@@ -299,4 +260,118 @@ void AOutpostPlayerCharacter::ApplyNativeCrouchHeight(float Height)
 {
     if (auto* Arm = Object<USpringArmComponent>(this, TEXT("SpringArm")))
         Arm->SetRelativeLocation(FVector(0.0, 0.0, Height));
+}
+
+void AOutpostPlayerCharacter::StartNativeWeaponFire()
+{
+    if (Flag(this, TEXT("isDead")) || Flag(this, TEXT("isReloading")) ||
+        Flag(this, TEXT("isHolstering?")) || Flag(this, TEXT("IsSelectingWeapon"))) return;
+
+    Write<FBoolProperty>(this, TEXT("isShooting"), true);
+    Write<FBoolProperty>(this, TEXT("shootOrder"), true);
+    if (auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon")))
+        Weapon->SetNativeTrigger(true, GetInstigatorController(), Object<UCameraComponent>(this, TEXT("CameraActive")), this);
+}
+
+void AOutpostPlayerCharacter::StopNativeWeaponFire()
+{
+    Write<FBoolProperty>(this, TEXT("shootOrder"), false);
+    Write<FBoolProperty>(this, TEXT("isShooting"), false);
+    if (auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon")))
+        Weapon->SetNativeTrigger(false, GetInstigatorController(), Object<UCameraComponent>(this, TEXT("CameraActive")), this);
+}
+
+void AOutpostPlayerCharacter::ReloadNativeActiveWeapon()
+{
+    if (Flag(this, TEXT("isDead")) || Flag(this, TEXT("isReloading")) || Flag(this, TEXT("isShooting")) ||
+        Flag(this, TEXT("isHolstering?")) || Flag(this, TEXT("IsSelectingWeapon"))) return;
+
+    Write<FBoolProperty>(this, TEXT("isAiming"), false);
+    if (auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon")))
+        Weapon->ReloadNativeWeapon();
+}
+
+void AOutpostPlayerCharacter::SelectNativeWeapon(uint8 Slot)
+{
+    static const FName Slots[] = {TEXT("Rifle"), TEXT("Pistol"), TEXT("Shotgun")};
+    using namespace OutpostBlueprint;
+    if (Slot >= UE_ARRAY_COUNT(Slots) || EnumValue(this, TEXT("WeaponType")) == Slot ||
+        Flag(this, TEXT("isDead")) || Flag(this, TEXT("isShooting")) || Flag(this, TEXT("isReloading")) ||
+        Flag(this, TEXT("IsSelectingWeapon")) || Flag(this, TEXT("bThrowingGrenade"))) return;
+
+    const FName SlotName = Slots[Slot];
+    auto* Weapon = Object<AOutpostWeapon>(this, SlotName);
+    if (!IsValid(Weapon))
+    {
+        const auto* Field = FindFProperty<FObjectPropertyBase>(GetClass(), SlotName);
+        if (!Field || !Field->PropertyClass->IsChildOf(AOutpostWeapon::StaticClass())) return;
+        FActorSpawnParameters Params;
+        Params.Owner = this;
+        Params.Instigator = this;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+        Params.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
+        Weapon = GetWorld()->SpawnActor<AOutpostWeapon>(Field->PropertyClass, GetActorTransform(), Params);
+        if (!Weapon) return;
+        SetObject(this, SlotName, Weapon);
+    }
+
+    SetEnumValue(this, TEXT("WeaponType"), Slot);
+    if (ArmedAnimationClass) GetMesh()->SetAnimInstanceClass(ArmedAnimationClass);
+    SetObject(this, TEXT("TargetWeapon"), Weapon);
+    if (Weapon == Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"))) return;
+
+    Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), true);
+    InvokeNoArgs(this, TEXT("UnsetGrenade"));
+    // The existing montage delegates still signal when to attach and reveal the weapon.
+    if (!InvokeNoArgs(this, TEXT("PickupWeapon_event")))
+        Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), false);
+}
+
+void AOutpostPlayerCharacter::AttachNativeWeapon()
+{
+    using namespace OutpostBlueprint;
+    auto* Weapon = Object<AOutpostWeapon>(this, TEXT("TargetWeapon"));
+    if (!IsValid(Weapon)) return;
+    if (auto* Gun = Object<USkeletalMeshComponent>(Weapon, TEXT("FP_Gun")))
+    {
+        Gun->SetSimulatePhysics(false);
+        Gun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    const FAttachmentTransformRules AttachRules(
+        EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, true);
+    Weapon->AttachToComponent(GetMesh(), AttachRules, Read<FNameProperty, FName>(Weapon, TEXT("socket_weapon"), NAME_None));
+    const FVector Offset = EnumValue(this, TEXT("WeaponType")) == 2 ? FVector(5.111062, 9.602233, 1.417044) : FVector::ZeroVector;
+    Weapon->SetActorRelativeLocation(Offset, false, nullptr, ETeleportType::TeleportPhysics);
+    SetObject(this, TEXT("ActiveWeapon"), Weapon);
+    if (const auto* Property = FindFProperty<FArrayProperty>(GetClass(), TEXT("Weapons")))
+    {
+        if (const auto* Item = CastField<FObjectPropertyBase>(Property->Inner))
+        {
+            FScriptArrayHelper List(Property, Property->ContainerPtrToValuePtr<void>(this));
+            bool bPresent = false;
+            for (int32 Index = 0; Index < List.Num(); ++Index)
+                bPresent |= Item->GetObjectPropertyValue(List.GetRawPtr(Index)) == Weapon;
+            if (!bPresent)
+                Item->SetObjectPropertyValue(List.GetRawPtr(List.AddValue()), Weapon);
+        }
+    }
+    Weapon->SetActorHiddenInGame(false);
+    Weapon->SetActorEnableCollision(false);
+}
+
+void AOutpostPlayerCharacter::HolsterNativeWeapon()
+{
+    using namespace OutpostBlueprint;
+    auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"));
+    if (!IsValid(Weapon)) return;
+    if (Flag(this, TEXT("IsSelectingWeapon")))
+    {
+        Weapon->SetActorHiddenInGame(true);
+        Weapon->SetActorEnableCollision(false);
+        return;
+    }
+    const FAttachmentTransformRules AttachRules(
+        EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, true);
+    Weapon->AttachToComponent(GetMesh(), AttachRules, Read<FNameProperty, FName>(Weapon, TEXT("socket_weapon_Holster"), NAME_None));
+    Weapon->SetActorRelativeLocation(FVector::ZeroVector, false, nullptr, ETeleportType::TeleportPhysics);
 }
