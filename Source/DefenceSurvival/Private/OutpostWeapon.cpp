@@ -84,20 +84,41 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
     if (!Gun || !Camera) return;
 
     const bool bShotgun = EnumValue(this, TEXT("weaponType")) == Shotgun;
-    const FVector Start = Gun->GetSocketLocation(TEXT("Muzzle"));
-    const FVector Origin = Camera->GetComponentLocation();
-    const FVector Forward = Camera->GetForwardVector();
+    const FVector Muzzle = Gun->GetSocketLocation(TEXT("Muzzle"));
+    FVector ViewOrigin = Camera->GetComponentLocation();
+    FRotator ViewRotation = Camera->GetComponentRotation();
+    if (const auto* Controller = Cast<APlayerController>(Shooter.GetController()))
+        Controller->GetPlayerViewPoint(ViewOrigin, ViewRotation);
+
+    const FVector Forward = ViewRotation.Vector();
+    const double Range = bShotgun ? 1000.0 : 1000000.0;
     const float SpreadYaw = Number(this, TEXT("Spread_Right"));
     const float SpreadPitch = Number(this, TEXT("Spread_Up"));
+    const TArray<AActor*> IgnoredActors{&Shooter};
 
     Write<FBoolProperty>(&Shooter, TEXT("isShooting"), true);
     for (int32 Pellet = 0; Pellet < (bShotgun ? ShotgunPellets : 1); ++Pellet)
     {
-        const FVector Direction = UKismetMathLibrary::RandomUnitVectorInEllipticalConeInDegrees(Forward, SpreadYaw, SpreadPitch);
-        const FVector End = Origin + Direction * (bShotgun ? 1000.0 : 1000000.0);
-        FHitResult Hit;
-        UKismetSystemLibrary::LineTraceSingle(this, Start, End, TraceTypeQuery2, false, {},
-            EDrawDebugTrace::ForOneFrame, Hit, true);
+        const FVector Direction = bShotgun
+            ? UKismetMathLibrary::RandomUnitVectorInEllipticalConeInDegrees(Forward, SpreadYaw, SpreadPitch)
+            : Forward;
+        const FVector ViewEnd = ViewOrigin + Direction * Range;
+        FHitResult ViewHit;
+        UKismetSystemLibrary::LineTraceSingle(this, ViewOrigin, ViewEnd, TraceTypeQuery2, false,
+            IgnoredActors, EDrawDebugTrace::None, ViewHit, true);
+
+        // Aim at the surface under the reticle, then check for cover in front of the muzzle.
+        const FVector AimPoint = ViewHit.bBlockingHit ? ViewHit.ImpactPoint : ViewEnd;
+        const FVector MuzzleToAim = AimPoint - Muzzle;
+        FHitResult Hit = ViewHit;
+        if (FVector::DotProduct(MuzzleToAim, Direction) > 0.0)
+        {
+            FHitResult MuzzleHit;
+            const FVector MuzzleEnd = AimPoint + MuzzleToAim.GetSafeNormal();
+            if (UKismetSystemLibrary::LineTraceSingle(this, Muzzle, MuzzleEnd, TraceTypeQuery2, false,
+                IgnoredActors, EDrawDebugTrace::None, MuzzleHit, true))
+                Hit = MuzzleHit;
+        }
         InvokeHit(*this, TEXT("SetDamageShoot"), TEXT("HitResult"), Hit);
         InvokeHit(*this, TEXT("MonsterHitNiagara"), TEXT("InHit"), Hit);
     }
