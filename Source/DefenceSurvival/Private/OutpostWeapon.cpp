@@ -10,7 +10,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "OutpostBlueprintInterop.h"
+#include "OutpostMonster.h"
+#include "Particles/ParticleSystem.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -25,14 +32,20 @@ namespace
         return Read<FIntProperty>(Weapon, Name, 0);
     }
 
-    void InvokeHit(AActor& Weapon, FName Event, FName Parameter, const FHitResult& Hit)
-    {
-        UFunction* Function = Weapon.FindFunction(Event);
-        if (!Function || Function->NumParms != 1) return;
-        FStructOnScope Data(Function);
-        if (SetInput(Function, Data, Parameter, Hit))
-            Weapon.ProcessEvent(Function, Data.GetStructMemory());
-    }
+}
+
+AOutpostWeapon::AOutpostWeapon()
+{
+    static const ConstructorHelpers::FObjectFinder<UParticleSystem> Muzzle(TEXT("/Game/M4A1/Effects/MuzzleFlash/P_Muzzle.P_Muzzle"));
+    static const ConstructorHelpers::FObjectFinder<UParticleSystem> Impact(TEXT("/Game/M4A1/Effects/MuzzleFlash/P_hit_effect.P_hit_effect"));
+    static const ConstructorHelpers::FObjectFinder<UMaterialInterface> Decal(TEXT("/Game/M4A1/Materials/MI_Bullet_Decals_Inst.MI_Bullet_Decals_Inst"));
+    static const ConstructorHelpers::FObjectFinder<UNiagaraSystem> Skeleton(TEXT("/Game/_ExternalAsset/Vefects/Blood_VFX/VFX/Performance_Versions/Bullet_Hits/One_Shot/OS_NS_Bullet_Hit_Small_White.OS_NS_Bullet_Hit_Small_White"));
+    static const ConstructorHelpers::FObjectFinder<UNiagaraSystem> Dragonide(TEXT("/Game/_ExternalAsset/Vefects/Blood_VFX/VFX/Performance_Versions/Bullet_Hits/One_Shot/OS_NS_Bullet_Hit_Large_Blue.OS_NS_Bullet_Hit_Large_Blue"));
+    MuzzleEffect = Muzzle.Object;
+    ImpactEffect = Impact.Object;
+    ImpactDecal = Decal.Object;
+    SkeletonImpactEffect = Skeleton.Object;
+    DragonideImpactEffect = Dragonide.Object;
 }
 
 void AOutpostWeapon::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -40,6 +53,12 @@ void AOutpostWeapon::EndPlay(const EEndPlayReason::Type EndPlayReason)
     GetWorldTimerManager().ClearTimer(FireTimer);
     GetWorldTimerManager().ClearTimer(GroundSettleTimer);
     Super::EndPlay(EndPlayReason);
+}
+
+void AOutpostWeapon::BeginPlay()
+{
+    Super::BeginPlay();
+    InitializeNativeWeaponPhysics();
 }
 
 void AOutpostWeapon::SetNativeTrigger(bool bPressed, AController* FiringController, UCameraComponent* Camera, AActor* ShooterActor)
@@ -79,7 +98,7 @@ void AOutpostWeapon::FireNativeRound()
 
 void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
 {
-    const auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun"));
+    auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun"));
     const auto* Camera = Object<UCameraComponent>(this, TEXT("cameraActive"));
     if (!Gun || !Camera) return;
 
@@ -97,6 +116,12 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
     const TArray<AActor*> IgnoredActors{&Shooter};
 
     Write<FBoolProperty>(&Shooter, TEXT("isShooting"), true);
+    if (MuzzleEffect)
+        UGameplayStatics::SpawnEmitterAttached(MuzzleEffect, Gun, TEXT("Muzzle"), Muzzle,
+            Gun->GetSocketRotation(TEXT("Muzzle")), EAttachLocation::KeepWorldPosition);
+    if (auto* Sound = Object<USoundBase>(this, TEXT("shootEffectSound")))
+        UGameplayStatics::PlaySoundAtLocation(this, Sound, Gun->GetComponentLocation());
+
     for (int32 Pellet = 0; Pellet < (bShotgun ? ShotgunPellets : 1); ++Pellet)
     {
         const FVector Direction = bShotgun
@@ -119,10 +144,37 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
                 IgnoredActors, EDrawDebugTrace::None, MuzzleHit, true))
                 Hit = MuzzleHit;
         }
-        InvokeHit(*this, TEXT("SetDamageShoot"), TEXT("HitResult"), Hit);
-        InvokeHit(*this, TEXT("MonsterHitNiagara"), TEXT("InHit"), Hit);
+        if (!Hit.bBlockingHit) continue;
+        ApplyNativeHit(Hit);
+        PlayNativeImpact(Hit, *Camera);
     }
     ApplyNativeRecoil();
+}
+
+void AOutpostWeapon::PlayNativeImpact(const FHitResult& Hit, const UCameraComponent& Camera)
+{
+    const FRotator SurfaceRotation = Hit.ImpactNormal.Rotation();
+    if (auto* Surface = Hit.GetComponent(); IsValid(Surface))
+    {
+        if (ImpactEffect)
+            UGameplayStatics::SpawnEmitterAttached(ImpactEffect, Surface, Hit.BoneName, Hit.ImpactPoint,
+                SurfaceRotation, EAttachLocation::KeepWorldPosition);
+        if (ImpactDecal)
+            UGameplayStatics::SpawnDecalAttached(ImpactDecal, FVector(7.0), Surface, Hit.BoneName,
+                Hit.ImpactPoint, SurfaceRotation, EAttachLocation::KeepWorldPosition, 120.0f);
+        if (Surface->IsSimulatingPhysics())
+            Surface->AddForce(Camera.GetForwardVector() * 5000.0, NAME_None, true);
+    }
+
+    if (auto* Monster = Cast<AOutpostMonster>(Hit.GetActor()); IsValid(Monster))
+    {
+        const int64 Type = EnumValue(Monster, TEXT("MonsterType"), INDEX_NONE);
+        UNiagaraSystem* Effect = Type == 0 ? SkeletonImpactEffect.Get() :
+            Type == 1 ? DragonideImpactEffect.Get() : nullptr;
+        if (Effect)
+            UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect,
+                Hit.ImpactPoint + Hit.ImpactNormal * 2.0, SurfaceRotation);
+    }
 }
 
 void AOutpostWeapon::ApplyNativeHit(const FHitResult& Hit)
@@ -185,6 +237,9 @@ void AOutpostWeapon::FinishNativeReload(UAnimMontage*, bool bInterrupted)
 
 void AOutpostWeapon::InitializeNativeWeaponPhysics()
 {
+    if (bInitializedNativePhysics) return;
+    bInitializedNativePhysics = true;
+
     if (const auto* Scope = Object<UCameraComponent>(this, TEXT("ScopeCamera")))
         Write<FDoubleProperty>(this, TEXT("fieldOfView"), Scope->FieldOfView);
 

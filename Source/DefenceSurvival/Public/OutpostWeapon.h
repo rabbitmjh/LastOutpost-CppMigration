@@ -17,6 +17,7 @@ class DEFENCESURVIVAL_API AOutpostWeapon : public AActor
     GENERATED_BODY()
 
 public:
+    AOutpostWeapon();
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void SetNativeTrigger(bool bPressed, AController* FiringController, UCameraComponent* Camera, AActor* ShooterActor);
 
@@ -44,15 +45,29 @@ public:
     TSubclassOf<UCameraShakeBase> RecoilShake;
 
 protected:
+    virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
     void TraceNativeRound(ACharacter& Shooter);
+    void PlayNativeImpact(const FHitResult& Hit, const UCameraComponent& Camera);
+
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon Effects")
+    TObjectPtr<class UParticleSystem> MuzzleEffect;
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon Effects")
+    TObjectPtr<class UParticleSystem> ImpactEffect;
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon Effects")
+    TObjectPtr<class UMaterialInterface> ImpactDecal;
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon Effects")
+    TObjectPtr<class UNiagaraSystem> SkeletonImpactEffect;
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon Effects")
+    TObjectPtr<class UNiagaraSystem> DragonideImpactEffect;
     void FinishNativeReload(UAnimMontage* Montage, bool bInterrupted);
 
     void FinishNativeGroundSettle();
 
     FTimerHandle GroundSettleTimer;
     FTimerHandle FireTimer;
+    bool bInitializedNativePhysics = false;
     TWeakObjectPtr<ACharacter> ReloadingCharacter;
 };
