@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "OutpostMonsterPool.generated.h"
 
+class AOutpostMonster;
+
 USTRUCT(BlueprintType)
 struct FOutpostMonsterCount
 {
@@ -22,7 +24,8 @@ class DEFENCESURVIVAL_API AOutpostMonsterPool : public AActor
     GENERATED_BODY()
 
 public:
-    AActor* AcquireMonster(TSubclassOf<AActor> MonsterClass, const FVector& Location);
+    UFUNCTION(BlueprintCallable, Category = "Monster Pool", meta = (DeterminesOutputType = "MonsterClass"))
+    AOutpostMonster* AcquireMonster(TSubclassOf<AActor> MonsterClass, const FVector& Location, FRotator Rotation = FRotator::ZeroRotator);
 
     UPROPERTY(EditDefaultsOnly, Category = "Monster Pool")
     TArray<FOutpostMonsterCount> PoolEntries;
@@ -32,5 +35,5 @@ protected:
 
 private:
     UPROPERTY()
-    TArray<TObjectPtr<AActor>> Monsters;
+    TArray<TObjectPtr<AOutpostMonster>> Monsters;
 };

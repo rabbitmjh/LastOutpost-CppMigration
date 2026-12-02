@@ -3,11 +3,16 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "OutpostBlueprintInterop.h"
+#include "OutpostMonster.h"
+#include "NavigationSystem.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Engine/GameInstance.h"
 
 namespace
 {
     constexpr float HudReadyDelay = 0.1f;
     constexpr float SpawnInterval = 0.25f;
+    constexpr float SpawnSearchRadius = 800.0f;
 }
 
 void AOutpostWaveManager::BeginPlay()
@@ -62,14 +67,8 @@ void AOutpostWaveManager::StartWave()
 {
     if (WaveNumber > Waves.Num())
     {
-        if (OutpostBlueprint::InvokeNoArgs(this, TEXT("SaveResult")))
-        {
-            UGameplayStatics::OpenLevel(this, TEXT("WinEndMap"));
-        }
-        else
-        {
-            UE_LOG(LogTemp, Error, TEXT("%s could not save the victory result."), *GetName());
-        }
+        SaveNativeWaveResult();
+        UGameplayStatics::OpenLevel(this, TEXT("WinEndMap"));
         return;
     }
 
@@ -97,23 +96,48 @@ void AOutpostWaveManager::StartWave()
     GetWorldTimerManager().SetTimer(SpawnTimer, this, &AOutpostWaveManager::SpawnOneMonster, SpawnInterval, true);
 }
 
-bool AOutpostWaveManager::FindSpawnLocation(const AActor& Point, FVector& Location)
+bool AOutpostWaveManager::FindNativeSpawnLocation(const FVector& Origin, FVector& Location)
 {
-    // Retain the asset's navigation and overlap query until its Blueprint dependencies are migrated.
-    UFunction* Function = FindFunction(TEXT("FindValidSpawnLocation"));
-    const auto* Found = FindFProperty<FBoolProperty>(GetClass(), TEXT("bFoundLocation"));
-    const auto* Position = FindFProperty<FStructProperty>(GetClass(), TEXT("ValidSpawnLocation "));
-    if (!Function || !Found || !Position || Position->Struct != TBaseStructure<FVector>::Get()) return false;
+    const TArray<TEnumAsByte<EObjectTypeQuery>> ObjectTypes{ObjectTypeQuery3};
+    TArray<AActor*> Blocking;
+    for (int32 Attempt = 0; Attempt < 10; ++Attempt)
+    {
+        // When navigation cannot move the point, the original graph still tests the spawn origin.
+        Location = Origin;
+        UNavigationSystemV1::K2_GetRandomReachablePointInRadius(this, Origin, Location, SpawnSearchRadius);
+        if (!UKismetSystemLibrary::CapsuleOverlapActors(this, Location, SpawnSearchRadius / 10.f, 120.f, ObjectTypes, nullptr, {}, Blocking))
+            return true;
+    }
+    return false;
+}
 
-    FStructOnScope Parameters(Function);
-    if (!OutpostBlueprint::SetInput(Function, Parameters, TEXT("InOrigin"), Point.GetActorLocation())) return false;
+void AOutpostWaveManager::UpdateNativeSpawnLocation(FVector InOrigin)
+{
+    FVector Location;
+    const bool bFound = FindNativeSpawnLocation(InOrigin, Location);
+    OutpostBlueprint::Write<FBoolProperty>(this, TEXT("bFoundLocation"), bFound);
+    if (bFound) OutpostBlueprint::WriteStructure(this, TEXT("ValidSpawnLocation "), Location);
+}
 
-    Found->SetPropertyValue_InContainer(this, false);
-    ProcessEvent(Function, Parameters.GetStructMemory());
-    if (!Found->GetPropertyValue_InContainer(this)) return false;
+void AOutpostWaveManager::SaveNativeWaveResult()
+{
+    using namespace OutpostBlueprint;
+    auto* Player = UGameplayStatics::GetPlayerCharacter(this, 0);
+    auto* Instance = GetGameInstance();
+    auto* Rifle = Object<AActor>(Player, TEXT("Rifle"));
+    auto* Pistol = Object<AActor>(Player, TEXT("Pistol"));
+    auto* Shotgun = Object<AActor>(Player, TEXT("Shotgun"));
+    if (!IsValid(Rifle) || !IsValid(Pistol) || !IsValid(Shotgun) || !Instance) return;
 
-    Location = *Position->ContainerPtrToValuePtr<FVector>(this);
-    return true;
+    const auto Ammo = [](const AActor* Gun)
+    {
+        return Read<FIntProperty>(Gun, TEXT("CurrentClip"), 0) + Read<FIntProperty>(Gun, TEXT("MaxClip"), 0);
+    };
+    Write<FIntProperty>(Instance, TEXT("ResultAssaultAmmo"), Ammo(Rifle));
+    Write<FIntProperty>(Instance, TEXT("ResultPistolAmmo"), Ammo(Pistol));
+    Write<FIntProperty>(Instance, TEXT("ResultShotgunAmmo"), Ammo(Shotgun));
+    Write<FIntProperty>(Instance, TEXT("ResultGrenadeCount"), Read<FIntProperty>(Player, TEXT("GrenadeCount"), 0));
+    Write<FIntProperty>(Instance, TEXT("ResultAirStrikeCount"), Read<FIntProperty>(Player, TEXT("AirStrikeCount"), 0));
 }
 
 void AOutpostWaveManager::SpawnOneMonster()
@@ -122,19 +146,13 @@ void AOutpostWaveManager::SpawnOneMonster()
 
     const AActor* Point = NativeSpawnPoints[FMath::RandHelper(NativeSpawnPoints.Num())];
     FVector Location;
-    if (!IsValid(Point) || !FindSpawnLocation(*Point, Location)) return;
+    if (!IsValid(Point) || !FindNativeSpawnLocation(Point->GetActorLocation(), Location)) return;
 
-    AActor* Monster = NativePool->AcquireMonster(NativeSpawnQueue[NativeSpawnedCount], Location);
+    auto* Monster = NativePool->AcquireMonster(NativeSpawnQueue[NativeSpawnedCount], Location);
     if (!IsValid(Monster)) return;
 
-    const auto* Died = FindFProperty<FMulticastDelegateProperty>(Monster->GetClass(), TEXT("OnMonsterDied"));
-    if (ensureMsgf(Died && Died->SignatureFunction->NumParms == 0, TEXT("Incompatible OnMonsterDied on %s"), *GetNameSafe(Monster)))
-    {
-        FScriptDelegate Callback;
-        Callback.BindUFunction(this, GET_FUNCTION_NAME_CHECKED(AOutpostWaveManager, HandleMonsterDeath));
-        Died->AddDelegate(Callback, Monster, Died->ContainerPtrToValuePtr<void>(Monster));
-        ++ActiveMonsterCount;
-    }
+    Monster->NativeDied.AddUniqueDynamic(this, &AOutpostWaveManager::HandleMonsterDeath);
+    ++ActiveMonsterCount;
     if (++NativeSpawnedCount == NativeSpawnQueue.Num())
     {
         GetWorldTimerManager().ClearTimer(SpawnTimer);

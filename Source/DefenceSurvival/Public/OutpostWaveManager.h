@@ -27,6 +27,12 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Waves")
     TSubclassOf<AActor> SpawnPointClass;
 
+    UFUNCTION(BlueprintCallable, Category = "Waves")
+    void SaveNativeWaveResult();
+
+    UFUNCTION(BlueprintCallable, Category = "Waves")
+    void UpdateNativeSpawnLocation(FVector InOrigin);
+
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -35,7 +41,7 @@ private:
     void StartFirstWave();
     void StartWave();
     void SpawnOneMonster();
-    bool FindSpawnLocation(const AActor& Point, FVector& Location);
+    bool FindNativeSpawnLocation(const FVector& Origin, FVector& Location);
     void CheckWaveComplete();
 
     UFUNCTION()
