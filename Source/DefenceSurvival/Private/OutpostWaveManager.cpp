@@ -4,6 +4,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "OutpostBlueprintInterop.h"
 #include "OutpostMonster.h"
+#include "OutpostUI.h"
 #include "NavigationSystem.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/GameInstance.h"
@@ -86,7 +87,7 @@ void AOutpostWaveManager::StartWave()
     OutpostBlueprint::Write<FDoubleProperty>(WaveWidget, TEXT("WaveTextDelayTime"), WaveCooldown);
     OutpostBlueprint::Write<FIntProperty>(WaveWidget, TEXT("CurrentAlive"), NativeSpawnQueue.Num());
     OutpostBlueprint::Write<FIntProperty>(WaveWidget, TEXT("CurrentWave"), WaveNumber);
-    OutpostBlueprint::InvokeNoArgs(WaveWidget, TEXT("SetWaveText"));
+    if (auto* HUD = Cast<UOutpostHUD>(WaveWidget)) HUD->ShowNativeWave();
 
     if (NativeSpawnQueue.IsEmpty())
     {

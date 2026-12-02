@@ -60,6 +60,15 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Support")
     TObjectPtr<class UMaterialInterface> GrenadePreviewMaterial;
 
+    UFUNCTION(BlueprintCallable, Category = "Outpost UI")
+    void InitializeNativeHelpPopup();
+
+    UFUNCTION(BlueprintCallable, Category = "Outpost UI")
+    void ShowNativeHelpPopup();
+
+    UFUNCTION(BlueprintCallable, Category = "Outpost UI")
+    void HideNativeHelpPopup();
+
     virtual float TakeDamage(float Damage, const FDamageEvent& Event,
         AController* InstigatorController, AActor* DamageCauser) override;
 

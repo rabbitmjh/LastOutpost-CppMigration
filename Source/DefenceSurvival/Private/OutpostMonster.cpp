@@ -4,7 +4,7 @@
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BrainComponent.h"
-#include "Blueprint/UserWidget.h"
+#include "OutpostUI.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
@@ -57,16 +57,7 @@ void AOutpostMonster::InitializeNativeMonster()
         {
             Write<FDoubleProperty>(Bar, TEXT("FullHealth"), Number(this, TEXT("MaxHP")));
             Write<FDoubleProperty>(Bar, TEXT("CurrentHealth"), Number(this, TEXT("CurrentHP")));
-            if (auto* Function = Bar->FindFunction(TEXT("Setparent")))
-            {
-                FStructOnScope Params(Function);
-                if (const auto* Input = FindFProperty<FObjectPropertyBase>(Function, TEXT("InParent"));
-                    Input && IsA(Input->PropertyClass))
-                {
-                    Input->SetObjectPropertyValue_InContainer(Params.GetStructMemory(), this);
-                    Bar->ProcessEvent(Function, Params.GetStructMemory());
-                }
-            }
+            if (auto* HealthBar = Cast<UOutpostHealthBar>(Bar)) HealthBar->SetNativeHealthOwner(this);
             UpdateHealthBar();
         }
         Component->SetVisibility(true);
@@ -75,13 +66,8 @@ void AOutpostMonster::InitializeNativeMonster()
 
 void AOutpostMonster::UpdateHealthBar()
 {
-    auto* Bar = Object<UObject>(this, TEXT("HPBar"));
-    auto* Function = Bar ? Bar->FindFunction(TEXT("SetHPBar")) : nullptr;
-    const auto* Input = Function ? FindFProperty<FDoubleProperty>(Function, TEXT("InCurrentHP")) : nullptr;
-    if (!Input) return;
-    FStructOnScope Params(Function);
-    Input->SetPropertyValue_InContainer(Params.GetStructMemory(), Number(this, TEXT("CurrentHP")));
-    Bar->ProcessEvent(Function, Params.GetStructMemory());
+    if (auto* Bar = Object<UOutpostHealthBar>(this, TEXT("HPBar")))
+        Bar->UpdateNativeHealth(Number(this, TEXT("CurrentHP")));
 }
 
 void AOutpostMonster::EnableNativeMonster(FVector SpawnLocation, FRotator SpawnRotation)
