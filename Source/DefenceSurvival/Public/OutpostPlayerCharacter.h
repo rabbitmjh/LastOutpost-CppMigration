@@ -5,6 +5,8 @@
 #include "OutpostPlayerCharacter.generated.h"
 
 class UInputAction;
+class AOutpostWeapon;
+class UPlayMontageCallbackProxy;
 class UAnimInstance;
 struct FInputActionValue;
 
@@ -37,6 +39,18 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void HolsterNativeWeapon();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void InitializeNativeWeapons();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void ScanNativePickup();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void PickupNativeWeapon();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void DropNativeWeapon(AOutpostWeapon* Weapon);
 
     UFUNCTION(BlueprintCallable, Category = "Support")
     void AimNativeGrenade();
@@ -88,6 +102,19 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 private:
+    bool CanChangeNativeWeapon() const;
+    void BeginNativeWeaponChange(AOutpostWeapon* Next);
+    void FollowNativeHolster(FName Notify);
+    void FinishNativeWeaponChange(FName Notify);
+    UFUNCTION()
+    void OnNativeHolster(FName Notify);
+    UFUNCTION()
+    void OnNativeWeaponChangeFinished(FName Notify);
+    void ClearNativeWeaponMontage();
+
+    UPROPERTY()
+    TObjectPtr<UPlayMontageCallbackProxy> WeaponMontageProxy;
+    TWeakObjectPtr<AOutpostWeapon> PendingWeapon;
     void FinishNativeGrenadeMontage(class UAnimMontage* Montage, bool bInterrupted);
     void DestroyNativeGrenadePreview();
     bool bNativeGrenadeReleased = false;

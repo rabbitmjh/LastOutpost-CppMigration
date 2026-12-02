@@ -291,42 +291,6 @@ void AOutpostPlayerCharacter::ReloadNativeActiveWeapon()
         Weapon->ReloadNativeWeapon();
 }
 
-void AOutpostPlayerCharacter::SelectNativeWeapon(uint8 Slot)
-{
-    static const FName Slots[] = {TEXT("Rifle"), TEXT("Pistol"), TEXT("Shotgun")};
-    using namespace OutpostBlueprint;
-    if (Slot >= UE_ARRAY_COUNT(Slots) || EnumValue(this, TEXT("WeaponType")) == Slot ||
-        Flag(this, TEXT("isDead")) || Flag(this, TEXT("isShooting")) || Flag(this, TEXT("isReloading")) ||
-        Flag(this, TEXT("IsSelectingWeapon")) || Flag(this, TEXT("bThrowingGrenade"))) return;
-
-    const FName SlotName = Slots[Slot];
-    auto* Weapon = Object<AOutpostWeapon>(this, SlotName);
-    if (!IsValid(Weapon))
-    {
-        const auto* Field = FindFProperty<FObjectPropertyBase>(GetClass(), SlotName);
-        if (!Field || !Field->PropertyClass->IsChildOf(AOutpostWeapon::StaticClass())) return;
-        FActorSpawnParameters Params;
-        Params.Owner = this;
-        Params.Instigator = this;
-        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-        Params.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
-        Weapon = GetWorld()->SpawnActor<AOutpostWeapon>(Field->PropertyClass, GetActorTransform(), Params);
-        if (!Weapon) return;
-        SetObject(this, SlotName, Weapon);
-    }
-
-    SetEnumValue(this, TEXT("WeaponType"), Slot);
-    if (ArmedAnimationClass) GetMesh()->SetAnimInstanceClass(ArmedAnimationClass);
-    SetObject(this, TEXT("TargetWeapon"), Weapon);
-    if (Weapon == Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"))) return;
-
-    Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), true);
-    CancelNativeGrenade();
-    // The existing montage delegates still signal when to attach and reveal the weapon.
-    if (!InvokeNoArgs(this, TEXT("PickupWeapon_event")))
-        Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), false);
-}
-
 void AOutpostPlayerCharacter::AttachNativeWeapon()
 {
     using namespace OutpostBlueprint;
