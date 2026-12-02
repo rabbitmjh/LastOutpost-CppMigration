@@ -69,7 +69,7 @@ void AOutpostPlayerCharacter::InitializeNativeWeapons()
         auto* Weapon = GetWorld()->SpawnActor<AOutpostWeapon>(Field->PropertyClass, GetActorTransform(), Params);
         if (!Weapon) continue;
         Weapon->SetActorHiddenInGame(true);
-        Weapon->SetActorEnableCollision(false);
+        Weapon->SetNativeCarriedPhysics(true);
         SetObject(this, Slot, Weapon);
         AddToInventory(*this, *Weapon);
     }
@@ -241,7 +241,5 @@ void AOutpostPlayerCharacter::DropNativeWeapon(AOutpostWeapon* Weapon)
     Weapon->SetOwner(nullptr);
     Weapon->SetInstigator(nullptr);
     Weapon->SetActorHiddenInGame(false);
-    Weapon->SetActorEnableCollision(true);
-    if (auto* Gun = Object<USkeletalMeshComponent>(Weapon, TEXT("FP_Gun")))
-        Gun->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+    Weapon->SetNativeCarriedPhysics(false);
 }

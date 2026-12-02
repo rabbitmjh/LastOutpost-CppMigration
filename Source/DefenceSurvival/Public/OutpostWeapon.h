@@ -28,6 +28,11 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void ApplyNativeHit(const FHitResult& Hit);
 
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void InitializeNativeWeaponPhysics();
+
+    void SetNativeCarriedPhysics(bool bCarried);
+
 protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -35,6 +40,9 @@ private:
     void TraceNativeRound(ACharacter& Shooter);
     void FinishNativeReload(UAnimMontage* Montage, bool bInterrupted);
 
+    void FinishNativeGroundSettle();
+
+    FTimerHandle GroundSettleTimer;
     FTimerHandle FireTimer;
     TWeakObjectPtr<ACharacter> ReloadingCharacter;
 };

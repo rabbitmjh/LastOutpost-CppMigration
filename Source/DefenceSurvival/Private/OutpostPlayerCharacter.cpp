@@ -262,6 +262,14 @@ void AOutpostPlayerCharacter::ApplyNativeCrouchHeight(float Height)
         Arm->SetRelativeLocation(FVector(0.0, 0.0, Height));
 }
 
+void AOutpostPlayerCharacter::HandleNativeAttackPressed()
+{
+    if (Flag(this, TEXT("isDead"))) return;
+    if (Flag(this, TEXT("IsAirStrikeTargeting"))) LaunchNativeAirStrike();
+    else if (Flag(this, TEXT("bGrenadeAiming"))) ThrowNativeGrenade();
+    else StartNativeWeaponFire();
+}
+
 void AOutpostPlayerCharacter::StartNativeWeaponFire()
 {
     if (Flag(this, TEXT("isDead")) || Flag(this, TEXT("isReloading")) ||
@@ -296,11 +304,7 @@ void AOutpostPlayerCharacter::AttachNativeWeapon()
     using namespace OutpostBlueprint;
     auto* Weapon = Object<AOutpostWeapon>(this, TEXT("TargetWeapon"));
     if (!IsValid(Weapon)) return;
-    if (auto* Gun = Object<USkeletalMeshComponent>(Weapon, TEXT("FP_Gun")))
-    {
-        Gun->SetSimulatePhysics(false);
-        Gun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    }
+    Weapon->SetNativeCarriedPhysics(true);
     const FAttachmentTransformRules AttachRules(
         EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, true);
     Weapon->AttachToComponent(GetMesh(), AttachRules, Read<FNameProperty, FName>(Weapon, TEXT("socket_weapon"), NAME_None));
@@ -320,7 +324,6 @@ void AOutpostPlayerCharacter::AttachNativeWeapon()
         }
     }
     Weapon->SetActorHiddenInGame(false);
-    Weapon->SetActorEnableCollision(false);
 }
 
 void AOutpostPlayerCharacter::HolsterNativeWeapon()

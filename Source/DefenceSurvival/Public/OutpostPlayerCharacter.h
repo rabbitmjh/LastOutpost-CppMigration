@@ -26,6 +26,9 @@ public:
     void StartNativeWeaponFire();
 
     UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void HandleNativeAttackPressed();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
     void StopNativeWeaponFire();
 
     UFUNCTION(BlueprintCallable, Category = "Weapon")

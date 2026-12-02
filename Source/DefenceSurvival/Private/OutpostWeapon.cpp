@@ -36,6 +36,7 @@ namespace
 void AOutpostWeapon::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GetWorldTimerManager().ClearTimer(FireTimer);
+    GetWorldTimerManager().ClearTimer(GroundSettleTimer);
     Super::EndPlay(EndPlayReason);
 }
 
@@ -157,4 +158,36 @@ void AOutpostWeapon::FinishNativeReload(UAnimMontage*, bool bInterrupted)
     const int32 Transfer = FMath::Max(0, FMath::Min(Ammo(this, TEXT("ClipSize")) - Magazine, Reserve));
     Write<FIntProperty>(this, TEXT("CurrentClip"), Magazine + Transfer);
     Write<FIntProperty>(this, TEXT("MaxClip"), Reserve - Transfer);
+}
+
+void AOutpostWeapon::InitializeNativeWeaponPhysics()
+{
+    if (const auto* Scope = Object<UCameraComponent>(this, TEXT("ScopeCamera")))
+        Write<FDoubleProperty>(this, TEXT("fieldOfView"), Scope->FieldOfView);
+
+    if (GetOwner())
+    {
+        SetNativeCarriedPhysics(true);
+        return;
+    }
+
+    constexpr float GroundSettleSeconds = 10;
+    GetWorldTimerManager().SetTimer(GroundSettleTimer, this, &AOutpostWeapon::FinishNativeGroundSettle, GroundSettleSeconds);
+}
+
+void AOutpostWeapon::SetNativeCarriedPhysics(bool bCarried)
+{
+    GetWorldTimerManager().ClearTimer(GroundSettleTimer);
+    if (auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun")))
+    {
+        Gun->SetSimulatePhysics(false);
+        Gun->SetCollisionEnabled(bCarried ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+    }
+    SetActorEnableCollision(!bCarried);
+}
+
+void AOutpostWeapon::FinishNativeGroundSettle()
+{
+    if (!GetOwner())
+        if (auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun"))) Gun->SetSimulatePhysics(false);
 }
