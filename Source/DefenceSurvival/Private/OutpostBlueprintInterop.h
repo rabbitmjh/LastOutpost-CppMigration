@@ -79,6 +79,17 @@ namespace OutpostBlueprint
             Property->SetPropertyValue_InContainer(Target, Value);
     }
 
+    template<typename T>
+    bool WriteStructure(UObject* Target, FName Name, const T& Value)
+    {
+        if (auto* Field = Structure<T>(Target, Name))
+        {
+            *Field = Value;
+            return true;
+        }
+        return false;
+    }
+
     inline bool InvokeNoArgs(UObject* Target, FName Name)
     {
         UFunction* Function = IsValid(Target) ? Target->FindFunction(Name) : nullptr;

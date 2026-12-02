@@ -38,6 +38,28 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void HolsterNativeWeapon();
 
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void AimNativeGrenade();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void UpdateNativeGrenadePreview();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void ThrowNativeGrenade();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void SpawnNativeGrenade();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void CancelNativeGrenade();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void AimNativeAirStrike();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void UpdateNativeAirStrikePreview();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void LaunchNativeAirStrike();
+    UFUNCTION(BlueprintCallable, Category = "Support")
+    void CancelNativeAirStrike();
+
+    UPROPERTY(EditDefaultsOnly, Category = "Support")
+    TObjectPtr<class UMaterialInterface> GrenadePreviewMaterial;
+
     virtual float TakeDamage(float Damage, const FDamageEvent& Event,
         AController* InstigatorController, AActor* DamageCauser) override;
 
@@ -57,6 +79,10 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 private:
+    void FinishNativeGrenadeMontage(class UAnimMontage* Montage, bool bInterrupted);
+    void DestroyNativeGrenadePreview();
+    bool bNativeGrenadeReleased = false;
+
     void Move(const FInputActionValue& Value);
     void ClearMove();
     void Look(const FInputActionValue& Value);

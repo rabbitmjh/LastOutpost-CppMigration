@@ -138,7 +138,7 @@ void AOutpostPlayerCharacter::ToggleAim()
 {
     if (Flag(this, TEXT("IsAirStrikeTargeting")))
     {
-        OutpostBlueprint::InvokeNoArgs(this, TEXT("DestroyAirStrike"));
+        CancelNativeAirStrike();
         return;
     }
     if (Flag(this, TEXT("isReloading")) || Flag(this, TEXT("isShooting")) ||
@@ -321,7 +321,7 @@ void AOutpostPlayerCharacter::SelectNativeWeapon(uint8 Slot)
     if (Weapon == Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"))) return;
 
     Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), true);
-    InvokeNoArgs(this, TEXT("UnsetGrenade"));
+    CancelNativeGrenade();
     // The existing montage delegates still signal when to attach and reveal the weapon.
     if (!InvokeNoArgs(this, TEXT("PickupWeapon_event")))
         Write<FBoolProperty>(this, TEXT("IsSelectingWeapon"), false);
