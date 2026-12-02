@@ -1,0 +1,171 @@
+#include "Modules/ModuleManager.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Components/Button.h"
+#include "Components/TextBlock.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "OutpostBlueprintInterop.h"
+#include "OutpostMonster.h"
+#include "OutpostWaveManager.h"
+
+class FOutpostFlowProbeModule : public FDefaultGameModuleImpl
+{
+public:
+    virtual void StartupModule() override
+    {
+        if (FParse::Value(FCommandLine::Get(), TEXT("OutpostFlowReport="), Report))
+        {
+            StartTime = FPlatformTime::Seconds();
+            TickHook = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FOutpostFlowProbeModule::Tick);
+        }
+    }
+
+    virtual void ShutdownModule() override
+    {
+        if (TickHook.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(TickHook);
+    }
+
+private:
+    enum class EStep { FirstMenu, Waves, Victory, SecondMenu, InflictDefeat, Defeat, RestartMenu, Restart, Done };
+    EStep Step = EStep::FirstMenu;
+    FString Report;
+    FDelegateHandle TickHook;
+    double StartTime = 0;
+    TSet<TWeakObjectPtr<AOutpostMonster>> Active;
+    TArray<int32> SpawnCounts = {0, 0, 0, 0, 0};
+
+    void Record(const FString& Line)
+    {
+        FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+            &IFileManager::Get(), FILEWRITE_Append);
+    }
+
+    void Finish(bool bPassed)
+    {
+        Step = EStep::Done;
+        Record(bPassed ? TEXT("PASS") : TEXT("FAIL"));
+        FPlatformMisc::RequestExitWithStatus(false, bPassed ? 0 : 1);
+    }
+
+    static UUserWidget* FindWidget(UWorld& World, const TCHAR* ClassName)
+    {
+        TArray<UUserWidget*> Widgets;
+        UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Widgets, UUserWidget::StaticClass(), true);
+        for (auto* Widget : Widgets)
+            if (Widget->GetClass()->GetFName() == ClassName) return Widget;
+        return nullptr;
+    }
+
+    bool Click(UWorld& World, const TCHAR* ClassName, FName Button, EStep Next)
+    {
+        auto* Widget = FindWidget(World, ClassName);
+        auto* Handler = OutpostBlueprint::Object<UButton>(Widget, Button);
+        if (!Handler) return false;
+        Step = Next;
+        Handler->OnClicked.Broadcast();
+        return true;
+    }
+
+    void Tick(UWorld* World, ELevelTick, float)
+    {
+        if (!World || !World->IsGameWorld() || Step == EStep::Done) return;
+        if (FPlatformTime::Seconds() - StartTime > 105)
+        {
+            Record(FString::Printf(TEXT("Timeout step %d on %s"), static_cast<int32>(Step), *World->GetMapName()));
+            Finish(false);
+            return;
+        }
+
+        auto* PC = UGameplayStatics::GetPlayerController(World, 0);
+        if (!PC) return;
+        const FName Map(*World->GetMapName());
+        if (Map == TEXT("StartMap"))
+        {
+            if (!PC->bShowMouseCursor) return;
+            if (Step == EStep::FirstMenu && Click(*World, TEXT("WBP_StartMap_C"), TEXT("StartButton"), EStep::Waves))
+                Record(TEXT("StartMap default, StartButton -> GameMap"));
+            else if (Step == EStep::SecondMenu && Click(*World, TEXT("WBP_StartMap_C"), TEXT("StartButton"), EStep::InflictDefeat))
+                Record(TEXT("StartMap after victory -> GameMap"));
+            else if (Step == EStep::RestartMenu && Click(*World, TEXT("WBP_StartMap_C"), TEXT("StartButton"), EStep::Restart))
+                Record(TEXT("StartMap after defeat -> GameMap"));
+            return;
+        }
+
+        if (Map == TEXT("GameMap"))
+        {
+            APawn* Player = PC->GetPawn();
+            auto* Manager = UGameplayStatics::GetActorOfClass(World, AOutpostWaveManager::StaticClass());
+            auto* HUD = OutpostBlueprint::Object<UUserWidget>(PC, TEXT("WBP UI"));
+            if (!Player || !Manager || !HUD || PC->bShowMouseCursor) return;
+            const int32 Wave = OutpostBlueprint::Read<FIntProperty>(Manager, TEXT("WaveNumber"), 0);
+            if (Step == EStep::Waves)
+            {
+                Player->SetCanBeDamaged(false);
+                UGameplayStatics::SetGlobalTimeDilation(World, 5.0f);
+                TSet<TWeakObjectPtr<AOutpostMonster>> Current;
+                for (TActorIterator<AOutpostMonster> Monster(World); Monster; ++Monster)
+                {
+                    if (!Monster->GetActorEnableCollision()) continue;
+                    Current.Add(*Monster);
+                    if (!Active.Contains(*Monster) && SpawnCounts.IsValidIndex(Wave - 1))
+                    {
+                        ++SpawnCounts[Wave - 1];
+                        UGameplayStatics::ApplyDamage(*Monster, 1000.0f, PC, Player, nullptr);
+                    }
+                }
+                Active = MoveTemp(Current);
+                return;
+            }
+            bool bHasMonster = false;
+            for (TActorIterator<AOutpostMonster> Monster(World); Monster; ++Monster)
+                if (Monster->GetActorEnableCollision()) { bHasMonster = true; break; }
+            if (Wave != 1 || !bHasMonster) return;
+            if (Step == EStep::InflictDefeat)
+            {
+                Step = EStep::Defeat;
+                Record(TEXT("GameMap first wave -> lethal damage"));
+                UGameplayStatics::ApplyDamage(Player, 1000.0f, nullptr, nullptr, nullptr);
+            }
+            else if (Step == EStep::Restart)
+            {
+                Record(TEXT("GameMap restarted, HUD present, wave 1 has an active monster"));
+                Finish(true);
+            }
+            return;
+        }
+
+        if (Map == TEXT("WinEndMap") && Step == EStep::Waves && PC->bShowMouseCursor)
+        {
+            auto* Widget = FindWidget(*World, TEXT("WBP_WinEndMap_C"));
+            auto* Label = OutpostBlueprint::Object<UTextBlock>(Widget, TEXT("ScoreSumText"));
+            if (!Label) return;
+            const auto Score = OutpostBlueprint::Read<FIntProperty>(Widget, TEXT("ScoreSum"), 0);
+            Record(FString::Printf(TEXT("WinEndMap wave counts %d,%d,%d,%d,%d; score %d; label %s"),
+                SpawnCounts[0], SpawnCounts[1], SpawnCounts[2], SpawnCounts[3], SpawnCounts[4], Score, *Label->GetText().ToString()));
+            const TArray<int32> Expected = {8, 14, 22, 32, 45};
+            if (SpawnCounts != Expected || Score != 4293 || Label->GetText().ToString() != TEXT("4293점"))
+            {
+                Finish(false);
+                return;
+            }
+            Click(*World, TEXT("WBP_WinEndMap_C"), TEXT("StartMapButton"), EStep::SecondMenu);
+        }
+        else if (Map == TEXT("LostEndMap") && Step == EStep::Defeat && PC->bShowMouseCursor)
+        {
+            if (Click(*World, TEXT("WBP_LostEndMap_C"), TEXT("StartMapButton"), EStep::RestartMenu))
+                Record(TEXT("LostEndMap StartMapButton -> StartMap"));
+        }
+    }
+};
+
+IMPLEMENT_PRIMARY_GAME_MODULE(FOutpostFlowProbeModule, DefenceSurvival, "DefenceSurvival");
