@@ -24,6 +24,23 @@ void ApplyExplosion(AActor& Actor, const FVector& Origin, float EffectScale, flo
 }
 }
 
+AOutpostGrenade::AOutpostGrenade()
+{
+    PrimaryActorTick.bCanEverTick = true;
+}
+
+void AOutpostGrenade::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!GetWorldTimerManager().TimerExists(Fuse)) PrimeNativeGrenade();
+}
+
+void AOutpostGrenade::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    SpinNativeGrenade(DeltaSeconds);
+}
+
 void AOutpostGrenade::PrimeNativeGrenade()
 {
     WriteStructure(this, TEXT("GrenadeSpinSpeed"), FRotator(FMath::FRandRange(-200.0, 200.0),
@@ -55,6 +72,12 @@ FVector AOutpostAirStrike::BombLocation(int32 Index)
     return GetActorLocation() + (Direction ? *Direction : FVector::ForwardVector) *
         (Index * Number(this, TEXT("ExplosionSpacing"))) + FVector(FMath::FRandRange(-Jitter, Jitter),
         FMath::FRandRange(-Jitter, Jitter), 0);
+}
+
+void AOutpostAirStrike::BeginPlay()
+{
+    Super::BeginPlay();
+    if (!GetWorldTimerManager().TimerExists(BombTimer)) ScheduleNativeAirStrike();
 }
 
 void AOutpostAirStrike::ScheduleNativeAirStrike()

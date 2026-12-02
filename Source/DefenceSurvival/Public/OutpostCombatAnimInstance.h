@@ -8,6 +8,13 @@ class DEFENCESURVIVAL_API UOutpostCombatAnimInstance : public UAnimInstance
 {
     GENERATED_BODY()
 
+protected:
+    virtual void NativeInitializeAnimation() override;
+    virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+
+private:
+    void UpdatePlayerPose(class AOutpostPlayerCharacter& Player, float DeltaSeconds);
+
     UFUNCTION()
     void AnimNotify_ThrowGrenade();
 

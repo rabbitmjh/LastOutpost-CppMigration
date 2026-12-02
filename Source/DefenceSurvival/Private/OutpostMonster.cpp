@@ -6,9 +6,11 @@
 #include "BrainComponent.h"
 #include "OutpostUI.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/LightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "OutpostBlueprintInterop.h"
 #include "Sound/SoundBase.h"
@@ -32,6 +34,56 @@ void SetMonsterBarVisible(AOutpostMonster& Monster, bool bVisible)
 {
     if (auto* Bar = Object<UWidgetComponent>(&Monster, TEXT("WidgetHPBar"))) Bar->SetVisibility(bVisible);
 }
+
+const FProperty* RandomMonsterArrayValue(const AOutpostMonster& Monster, FName Name, const void*& Value)
+{
+    const auto* Property = FindFProperty<FArrayProperty>(Monster.GetClass(), Name);
+    if (!Property) return nullptr;
+    FScriptArrayHelper Array(Property, Property->ContainerPtrToValuePtr<void>(&Monster));
+    if (Array.Num() == 0) return nullptr;
+    Value = Array.GetRawPtr(FMath::RandHelper(Array.Num()));
+    return Property->Inner;
+}
+}
+
+void AOutpostMonster::BeginPlay()
+{
+    Super::BeginPlay();
+    InitializeNativeMonster();
+    if (FindFProperty<FBoolProperty>(GetClass(), TEXT("bHaveWeapon"))) ConfigureNativeDragonide();
+    InitializeVariantAppearance();
+}
+
+float AOutpostMonster::TakeDamage(float Damage, const FDamageEvent& Event,
+    AController* InstigatorController, AActor* DamageCauser)
+{
+    const float Applied = Super::TakeDamage(Damage, Event, InstigatorController, DamageCauser);
+    if (Applied != 0.0f) ReactToNativeDamage(Applied, NAME_None);
+    return Applied;
+}
+
+void AOutpostMonster::InitializeVariantAppearance()
+{
+    const auto SetHand = [this](FName Component, FName Choices)
+    {
+        auto* Hand = Object<USkeletalMeshComponent>(this, Component);
+        if (!Hand) return;
+        const void* Value = nullptr;
+        const auto* Inner = CastField<FObjectPropertyBase>(RandomMonsterArrayValue(*this, Choices, Value));
+        if (Inner) Hand->SetSkeletalMeshAsset(Cast<USkeletalMesh>(Inner->GetObjectPropertyValue(Value)));
+        Hand->SetLeaderPoseComponent(GetMesh());
+    };
+    SetHand(TEXT("LeftHandMesh"), TEXT("LeftHand"));
+    SetHand(TEXT("RightHandMesh"), TEXT("RightHand"));
+    if (auto* Light = Object<ULightComponent>(this, TEXT("PointLight")))
+    {
+        const void* Value = nullptr;
+        const auto* Inner = CastField<FStructProperty>(RandomMonsterArrayValue(*this, TEXT("RandomLight"), Value));
+        if (Inner && Inner->Struct == TBaseStructure<FLinearColor>::Get())
+            Light->SetLightColor(*static_cast<const FLinearColor*>(Value));
+    }
+    for (const FName Name : {FName(TEXT("DRAGONIDE_SKIRT_ARMOR")), FName(TEXT("DRAGONIDE_SHOULDER_ARMOR"))})
+        if (auto* Armor = Object<USkeletalMeshComponent>(this, Name)) Armor->SetLeaderPoseComponent(GetMesh());
 }
 
 void AOutpostMonster::ResetVitals()

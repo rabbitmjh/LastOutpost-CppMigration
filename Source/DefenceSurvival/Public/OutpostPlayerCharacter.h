@@ -16,6 +16,8 @@ class DEFENCESURVIVAL_API AOutpostPlayerCharacter : public ACharacter
     GENERATED_BODY()
 
 public:
+    AOutpostPlayerCharacter();
+
     UPROPERTY(EditDefaultsOnly, Category = "Player Input")
     TMap<FName, TObjectPtr<UInputAction>> NativeActions;
 
@@ -117,6 +119,13 @@ protected:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
 private:
+    void UpdateNativeFootsteps();
+    void PlayNativeFootstep();
+
+    UPROPERTY(EditDefaultsOnly, Category = "Player")
+    TObjectPtr<class USoundBase> FootstepSound;
+    FTimerHandle FootstepTimer;
+
     bool CanChangeNativeWeapon() const;
     void BeginNativeWeaponChange(AOutpostWeapon* Next);
     void FollowNativeHolster(FName Notify);

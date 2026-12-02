@@ -18,6 +18,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "OutpostBlueprintInterop.h"
 #include "OutpostWeapon.h"
+#include "Sound/SoundBase.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -26,6 +29,12 @@ namespace
     using OutpostBlueprint::Object;
     using OutpostBlueprint::Structure;
     using OutpostBlueprint::Write;
+}
+
+AOutpostPlayerCharacter::AOutpostPlayerCharacter()
+{
+    static const ConstructorHelpers::FObjectFinder<USoundBase> Footsteps(TEXT("/Game/M4A1/Cues/Cues_footSteps.Cues_footSteps"));
+    FootstepSound = Footsteps.Object;
 }
 
 void AOutpostPlayerCharacter::OnConstruction(const FTransform& Transform)
@@ -68,13 +77,36 @@ void AOutpostPlayerCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     Write<FDoubleProperty>(this, TEXT("deltaTime"), static_cast<double>(DeltaSeconds));
+    UpdateNativeFootsteps();
     if (Flag(this, TEXT("isDead"))) return;
-    OutpostBlueprint::InvokeNoArgs(this, TEXT("footSteps"));
     UpdateNativeAimOffsets();
     UpdateNativeFirstPersonCamera();
     ScanNativePickup();
     UpdateNativeAirStrikePreview();
     UpdateNativeGrenadePreview();
+}
+
+void AOutpostPlayerCharacter::UpdateNativeFootsteps()
+{
+    const double Speed = GetVelocity().Size();
+    if (!FootstepSound || Flag(this, TEXT("isDead")) || GetCharacterMovement()->IsFalling() || Speed <= 250.0)
+    {
+        GetWorldTimerManager().ClearTimer(FootstepTimer);
+        return;
+    }
+    if (!GetWorldTimerManager().IsTimerActive(FootstepTimer))
+    {
+        const double Interval = 150.0 / Speed;
+        Write<FDoubleProperty>(this, TEXT("stepsTime"), Interval);
+        GetWorldTimerManager().SetTimer(FootstepTimer, this, &AOutpostPlayerCharacter::PlayNativeFootstep,
+            static_cast<float>(Interval));
+    }
+}
+
+void AOutpostPlayerCharacter::PlayNativeFootstep()
+{
+    if (!Flag(this, TEXT("isDead")) && !GetCharacterMovement()->IsFalling() && GetVelocity().Size() > 250.0)
+        UGameplayStatics::PlaySoundAtLocation(this, FootstepSound, GetActorLocation());
 }
 
 void AOutpostPlayerCharacter::SetupPlayerInputComponent(UInputComponent* Input)

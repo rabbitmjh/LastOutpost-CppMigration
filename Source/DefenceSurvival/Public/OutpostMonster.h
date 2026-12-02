@@ -44,7 +44,14 @@ public:
 
     FOutpostMonsterDied NativeDied;
 
+    virtual float TakeDamage(float Damage, const FDamageEvent& Event,
+        AController* InstigatorController, AActor* DamageCauser) override;
+
+protected:
+    virtual void BeginPlay() override;
+
 private:
+    void InitializeVariantAppearance();
     void ResetVitals();
     void UpdateHealthBar();
     FTimerHandle AttackTimer;

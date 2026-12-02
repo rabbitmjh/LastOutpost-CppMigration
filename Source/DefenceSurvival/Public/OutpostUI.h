@@ -25,6 +25,12 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Outpost UI")
     bool UsesNativeTouchControls() const;
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    bool bGameplayUIInitialized = false;
 };
 
 UCLASS()
@@ -33,11 +39,23 @@ class DEFENCESURVIVAL_API AOutpostLevelScript : public ALevelScriptActor
     GENERATED_BODY()
 
 public:
+    AOutpostLevelScript();
+
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void ShowNativeMenu(TSubclassOf<UUserWidget> MenuClass);
 
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void InitializeNativeArena(UMaterialParameterCollection* Collection);
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    UPROPERTY()
+    TMap<FName, TSubclassOf<UUserWidget>> MenuClasses;
+    UPROPERTY()
+    TObjectPtr<UMaterialParameterCollection> ArenaCollection;
+    bool bMenuShown = false;
 };
 
 UCLASS()
@@ -69,6 +87,10 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void SetNativeScoreLine(const FString& Name, const FString& Suffix, int32 Score, int32 Count, int32 ScoreValue, UTextBlock* Label);
+
+protected:
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
 };
 
 UCLASS()
@@ -85,6 +107,9 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void SetNativeHealthOwner(AActor* InParent);
+
+protected:
+    virtual void NativeConstruct() override;
 };
 
 UCLASS()
@@ -127,6 +152,8 @@ public:
     void UpdateNativePopupColor(double InTime);
 
 protected:
+    virtual void NativeConstruct() override;
+    virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
     virtual void NativeDestruct() override;
 
 private:

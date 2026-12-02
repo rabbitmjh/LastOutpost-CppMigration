@@ -1,4 +1,6 @@
 #include "OutpostDrone.h"
+#include "Components/SphereComponent.h"
+#include "BehaviorTree/BehaviorTreeComponent.h"
 
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BehaviorTree.h"
@@ -42,6 +44,30 @@ struct FDroneTargets
     const FObjectPropertyBase* Item;
     FScriptArrayHelper Array;
 };
+}
+
+void AOutpostDrone::BeginPlay()
+{
+    Super::BeginPlay();
+    InitializeNativeDrone();
+    if (auto* Sphere = Object<USphereComponent>(this, TEXT("Sphere")))
+    {
+        Sphere->OnComponentBeginOverlap.AddUniqueDynamic(this, &AOutpostDrone::OnTargetBeginOverlap);
+        Sphere->OnComponentEndOverlap.AddUniqueDynamic(this, &AOutpostDrone::OnTargetEndOverlap);
+        TArray<AActor*> Overlapping;
+        Sphere->GetOverlappingActors(Overlapping);
+        for (auto* Target : Overlapping) AddNativeTarget(Target);
+    }
+}
+
+void AOutpostDrone::OnTargetBeginOverlap(UPrimitiveComponent*, AActor* Target, UPrimitiveComponent*, int32, bool, const FHitResult&)
+{
+    AddNativeTarget(Target);
+}
+
+void AOutpostDrone::OnTargetEndOverlap(UPrimitiveComponent*, AActor* Target, UPrimitiveComponent*, int32)
+{
+    RemoveNativeTarget(Target);
 }
 
 void AOutpostDrone::InitializeNativeDrone()
@@ -117,9 +143,27 @@ void AOutpostDrone::FireNativeDrone()
     UGameplayStatics::ApplyDamage(Target, Number(this, TEXT("Damage")), GetController(), this, nullptr);
 }
 
+void AOutpostDroneController::OnPossess(APawn* InPawn)
+{
+    Super::OnPossess(InPawn);
+    RunNativeDroneBehavior();
+}
+
 void AOutpostDroneController::RunNativeDroneBehavior()
 {
     if (DroneBehavior) RunBehaviorTree(DroneBehavior);
+}
+
+UOutpostDroneTargetService::UOutpostDroneTargetService(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    bNotifyTick = true;
+}
+
+void UOutpostDroneTargetService::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
+{
+    Super::TickNode(OwnerComp, NodeMemory, DeltaSeconds);
+    if (auto* Controller = OwnerComp.GetAIOwner()) UpdateNativeTarget(Controller, Controller->GetPawn());
 }
 
 void UOutpostDroneTargetService::UpdateNativeTarget(AAIController* Controller, APawn* Pawn)
@@ -140,11 +184,34 @@ void UOutpostDroneTargetService::UpdateNativeTarget(AAIController* Controller, A
     Board->SetValueAsBool(BlackboardKey(this, TEXT("KeyHasAttackTarget")), Flag(Drone, TEXT("bHasAttackTarget")));
 }
 
+bool UOutpostDroneRangeDecorator::CalculateRawConditionValue(UBehaviorTreeComponent& OwnerComp, uint8*) const
+{
+    return IsNativeTargetOutsideRange(OwnerComp.GetAIOwner());
+}
+
 bool UOutpostDroneRangeDecorator::IsNativeTargetOutsideRange(AAIController* Controller) const
 {
     const auto* Board = Controller ? Controller->GetBlackboardComponent() : nullptr;
     return Board && Board->GetValueAsFloat(BlackboardKey(this, TEXT("Key Distance"))) >
         Board->GetValueAsFloat(BlackboardKey(this, TEXT("Key Range")));
+}
+
+UOutpostDroneFlyTask::UOutpostDroneFlyTask(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    bNotifyTick = true;
+}
+
+void UOutpostDroneFlyTask::TickTask(UBehaviorTreeComponent& OwnerComp, uint8*, float DeltaSeconds)
+{
+    auto* Controller = OwnerComp.GetAIOwner();
+    FlyNativeDrone(Controller, Controller ? Controller->GetPawn() : nullptr, DeltaSeconds);
+}
+
+EBTNodeResult::Type UOutpostDroneFlyTask::ExecuteTask(UBehaviorTreeComponent&, uint8*)
+{
+    bIsAborting = false;
+    return EBTNodeResult::InProgress;
 }
 
 void UOutpostDroneFlyTask::FlyNativeDrone(AAIController* Controller, APawn* Pawn, float DeltaSeconds)
@@ -164,6 +231,24 @@ void UOutpostDroneFlyTask::FlyNativeDrone(AAIController* Controller, APawn* Pawn
         Pawn->AddMovementInput(Delta.GetSafeNormal());
     }
     FinishExecute(true);
+}
+
+UOutpostDroneAttackTask::UOutpostDroneAttackTask(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    bNotifyTick = true;
+}
+
+void UOutpostDroneAttackTask::TickTask(UBehaviorTreeComponent& OwnerComp, uint8*, float DeltaSeconds)
+{
+    auto* Controller = OwnerComp.GetAIOwner();
+    AttackWithNativeDrone(Controller ? Controller->GetPawn() : nullptr, DeltaSeconds);
+}
+
+EBTNodeResult::Type UOutpostDroneAttackTask::ExecuteTask(UBehaviorTreeComponent&, uint8*)
+{
+    bIsAborting = false;
+    return EBTNodeResult::InProgress;
 }
 
 void UOutpostDroneAttackTask::AttackWithNativeDrone(APawn* Pawn, float DeltaSeconds)

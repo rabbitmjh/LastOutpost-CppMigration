@@ -31,6 +31,12 @@ FText CountText(int32 Count, int32 Digits = 1)
 }
 }
 
+void UOutpostHealthBar::NativeConstruct()
+{
+    Super::NativeConstruct();
+    InitializeNativeHealth();
+}
+
 void UOutpostHealthBar::InitializeNativeHealth()
 {
     if (auto* Bar = Object<UProgressBar>(this, TEXT("HPBar")))
@@ -47,6 +53,18 @@ void UOutpostHealthBar::UpdateNativeHealth(double InCurrentHP)
 void UOutpostHealthBar::SetNativeHealthOwner(AActor* InParent)
 {
     SetObject(this, TEXT("ParentActor"), InParent);
+}
+
+void UOutpostHUD::NativeConstruct()
+{
+    Super::NativeConstruct();
+    InitializeNativeHUD();
+}
+
+void UOutpostHUD::NativeTick(const FGeometry& Geometry, float DeltaSeconds)
+{
+    Super::NativeTick(Geometry, DeltaSeconds);
+    RefreshNativeHUD(DeltaSeconds);
 }
 
 void UOutpostHUD::InitializeNativeHUD()

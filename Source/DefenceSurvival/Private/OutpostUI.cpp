@@ -2,6 +2,7 @@
 #include "OutpostPlayerCharacter.h"
 
 #include "Components/TextBlock.h"
+#include "Components/Button.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
@@ -12,6 +13,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "OutpostBlueprintInterop.h"
 #include "OutpostScoreLibrary.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -29,9 +31,16 @@ int32 UIInteger(const UObject* Owner, FName Field)
 }
 }
 
+void AOutpostPlayerController::BeginPlay()
+{
+    Super::BeginPlay();
+    InitializeNativeGameplayUI();
+}
+
 void AOutpostPlayerController::InitializeNativeGameplayUI()
 {
-    if (!IsLocalPlayerController()) return;
+    if (bGameplayUIInitialized || !IsLocalPlayerController()) return;
+    bGameplayUIInitialized = true;
     if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()); Subsystem && GameplayMapping)
         Subsystem->AddMappingContext(GameplayMapping, 0);
 
@@ -48,18 +57,74 @@ void AOutpostPlayerController::InitializeNativeGameplayUI()
             Touch->AddToViewport();
 }
 
+void UOutpostMenu::NativeConstruct()
+{
+    Super::NativeConstruct();
+    if (auto* Start = Object<UButton>(this, TEXT("StartButton")))
+    {
+        Start->OnClicked.AddUniqueDynamic(this, &UOutpostMenu::OpenNativeGame);
+        if (!Object<UUserWidget>(this, TEXT("HowTo"))) InitializeNativeHelp();
+    }
+    if (auto* HowTo = Object<UButton>(this, TEXT("HowToButton")))
+        HowTo->OnClicked.AddUniqueDynamic(this, &UOutpostMenu::ShowNativeHelp);
+    if (auto* Exit = Object<UButton>(this, TEXT("ExitButton")))
+        Exit->OnClicked.AddUniqueDynamic(this, &UOutpostMenu::ExitNativeGame);
+    if (auto* Return = Object<UButton>(this, TEXT("ReturnButton")))
+        Return->OnClicked.AddUniqueDynamic(this, &UOutpostMenu::HideNativeHelp);
+    if (auto* Menu = Object<UButton>(this, TEXT("StartMapButton")))
+        Menu->OnClicked.AddUniqueDynamic(this, &UOutpostMenu::OpenNativeStart);
+    if (Object<UTextBlock>(this, TEXT("ScoreSumText"))) ShowNativeScore();
+}
+
+void UOutpostMenu::NativeDestruct()
+{
+    if (auto* Start = Object<UButton>(this, TEXT("StartButton")))
+        Start->OnClicked.RemoveDynamic(this, &UOutpostMenu::OpenNativeGame);
+    if (auto* HowTo = Object<UButton>(this, TEXT("HowToButton")))
+        HowTo->OnClicked.RemoveDynamic(this, &UOutpostMenu::ShowNativeHelp);
+    if (auto* Exit = Object<UButton>(this, TEXT("ExitButton")))
+        Exit->OnClicked.RemoveDynamic(this, &UOutpostMenu::ExitNativeGame);
+    if (auto* Return = Object<UButton>(this, TEXT("ReturnButton")))
+        Return->OnClicked.RemoveDynamic(this, &UOutpostMenu::HideNativeHelp);
+    if (auto* Menu = Object<UButton>(this, TEXT("StartMapButton")))
+        Menu->OnClicked.RemoveDynamic(this, &UOutpostMenu::OpenNativeStart);
+    Super::NativeDestruct();
+}
+
 bool AOutpostPlayerController::UsesNativeTouchControls() const
 {
     const FString Platform = UGameplayStatics::GetPlatformName();
     return Platform == TEXT("Android") || Platform == TEXT("iOS") || Flag(this, TEXT("Force Touch Controls"));
 }
 
+AOutpostLevelScript::AOutpostLevelScript()
+{
+    static const ConstructorHelpers::FClassFinder<UUserWidget> Start(TEXT("/Game/Blueprints/UI/StartMap/WBP_StartMap"));
+    static const ConstructorHelpers::FClassFinder<UUserWidget> Win(TEXT("/Game/Blueprints/UI/WinEndMap/WBP_WinEndMap"));
+    static const ConstructorHelpers::FClassFinder<UUserWidget> Loss(TEXT("/Game/Blueprints/UI/LostEndMap/WBP_LostEndMap"));
+    static const ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> Arena(
+        TEXT("/Game/_ExternalAsset/Stylized_Spruce_Forest/MPC/MPC_Global.MPC_Global"));
+    MenuClasses.Add(TEXT("StartMap"), Start.Class);
+    MenuClasses.Add(TEXT("WinEndMap"), Win.Class);
+    MenuClasses.Add(TEXT("LostEndMap"), Loss.Class);
+    ArenaCollection = Arena.Object;
+}
+
+void AOutpostLevelScript::BeginPlay()
+{
+    Super::BeginPlay();
+    const FName MapName(*UGameplayStatics::GetCurrentLevelName(this));
+    if (MapName == TEXT("GameMap")) InitializeNativeArena(ArenaCollection);
+    else if (const auto* Menu = MenuClasses.Find(MapName)) ShowNativeMenu(*Menu);
+}
+
 void AOutpostLevelScript::ShowNativeMenu(TSubclassOf<UUserWidget> MenuClass)
 {
     auto* Controller = UGameplayStatics::GetPlayerController(this, 0);
-    if (!IsValid(Controller) || !MenuClass) return;
+    if (bMenuShown || !IsValid(Controller) || !MenuClass) return;
     auto* Menu = CreateWidget<UUserWidget>(Controller, MenuClass);
     if (!Menu) return;
+    bMenuShown = true;
     Menu->AddToViewport(1);
     FInputModeUIOnly Mode;
     Mode.SetWidgetToFocus(Menu->TakeWidget());

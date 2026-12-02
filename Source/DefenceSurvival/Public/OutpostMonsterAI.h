@@ -14,6 +14,9 @@ class DEFENCESURVIVAL_API AOutpostMonsterAI : public AAIController
 public:
     UFUNCTION(BlueprintCallable, Category = "Monster")
     void StartNativeBehavior(APawn* ControlledMonster);
+
+protected:
+    virtual void OnPossess(APawn* InPawn) override;
 };
 
 UCLASS()
@@ -22,8 +25,13 @@ class DEFENCESURVIVAL_API UOutpostMonsterTargetService : public UBTService_Bluep
     GENERATED_BODY()
 
 public:
+    UOutpostMonsterTargetService(const FObjectInitializer& ObjectInitializer);
+
     UFUNCTION(BlueprintCallable, Category = "Monster")
     void UpdateNativeMonsterTarget(AAIController* Controller, APawn* Pawn);
+
+protected:
+    virtual void TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds) override;
 };
 
 UCLASS()
@@ -34,6 +42,9 @@ class DEFENCESURVIVAL_API UOutpostMonsterRangeDecorator : public UBTDecorator_Bl
 public:
     UFUNCTION(BlueprintPure, Category = "Monster")
     bool IsNativeMonsterInRange(AAIController* Controller, APawn* Pawn) const;
+
+protected:
+    virtual bool CalculateRawConditionValue(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) const override;
 };
 
 UCLASS()
@@ -44,4 +55,7 @@ class DEFENCESURVIVAL_API UOutpostMonsterAttackTask : public UBTTask_BlueprintBa
 public:
     UFUNCTION(BlueprintCallable, Category = "Monster")
     void StartNativeMonsterAttack(APawn* Pawn);
+
+protected:
+    virtual EBTNodeResult::Type ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
 };
