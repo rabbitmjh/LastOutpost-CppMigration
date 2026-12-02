@@ -3,8 +3,10 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraShakeBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -72,7 +74,7 @@ void AOutpostWeapon::FireNativeRound()
         if (Interval > 0.0f)
             GetWorldTimerManager().SetTimer(FireTimer, this, &AOutpostWeapon::FireNativeRound, Interval);
     }
-    InvokeNoArgs(this, TEXT("playShootingMontage"));
+    PlayNativeShootingMontages();
 }
 
 void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
@@ -99,7 +101,7 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
         InvokeHit(*this, TEXT("SetDamageShoot"), TEXT("HitResult"), Hit);
         InvokeHit(*this, TEXT("MonsterHitNiagara"), TEXT("InHit"), Hit);
     }
-    InvokeNoArgs(this, TEXT("recoil_event"));
+    ApplyNativeRecoil();
 }
 
 void AOutpostWeapon::ApplyNativeHit(const FHitResult& Hit)
@@ -190,4 +192,25 @@ void AOutpostWeapon::FinishNativeGroundSettle()
 {
     if (!GetOwner())
         if (auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun"))) Gun->SetSimulatePhysics(false);
+}
+
+void AOutpostWeapon::PlayNativeShootingMontages()
+{
+    if (auto* Shooter = Object<ACharacter>(this, TEXT("character")))
+        if (auto* Montage = Object<UAnimMontage>(this, TEXT("animShootingMontage"))) Shooter->PlayAnimMontage(Montage);
+
+    if (auto* Gun = Object<USkeletalMeshComponent>(this, TEXT("FP_Gun")))
+        if (auto* Anim = Gun->GetAnimInstance())
+            if (auto* Montage = Object<UAnimMontage>(this, TEXT("AnimWeaponShootMontage"))) Anim->Montage_Play(Montage);
+}
+
+void AOutpostWeapon::ApplyNativeRecoil()
+{
+    auto* Shooter = Object<ACharacter>(this, TEXT("character"));
+    if (!IsValid(Shooter)) return;
+    Shooter->AddControllerYawInput(FMath::FRandRange(-1.0f, 1.0f));
+    Shooter->AddControllerPitchInput(FMath::FRandRange(0.2f, -1.0f));
+
+    if (Shooter->IsLocallyControlled() && RecoilShake)
+        if (auto* Controller = Cast<APlayerController>(Shooter->GetController())) Controller->ClientStartCameraShake(RecoilShake);
 }

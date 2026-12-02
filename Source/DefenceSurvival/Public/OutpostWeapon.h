@@ -9,6 +9,7 @@
 class ACharacter;
 class UAnimMontage;
 class UCameraComponent;
+class UCameraShakeBase;
 
 UCLASS()
 class DEFENCESURVIVAL_API AOutpostWeapon : public AActor
@@ -32,6 +33,15 @@ public:
     void InitializeNativeWeaponPhysics();
 
     void SetNativeCarriedPhysics(bool bCarried);
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void PlayNativeShootingMontages();
+
+    UFUNCTION(BlueprintCallable, Category = "Weapon")
+    void ApplyNativeRecoil();
+
+    UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+    TSubclassOf<UCameraShakeBase> RecoilShake;
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
