@@ -26,6 +26,8 @@ try {
     if ($seed -ne $input) { Copy-Item -LiteralPath $seed -Destination $input -Force }
     foreach ($path in $temporary) {
         Copy-Item -LiteralPath (Join-Path $CommandletSource (Split-Path -Leaf $path)) -Destination $path
+        # Alternate commandlets share an object filename. A copied source may predate that object.
+        (Get-Item -LiteralPath $path).LastWriteTimeUtc = [DateTime]::UtcNow
     }
     $rulesText = [IO.File]::ReadAllText($rules)
     if (!$rulesText.Contains('        PCHUsage')) { throw 'Could not identify the Build.cs insertion point.' }

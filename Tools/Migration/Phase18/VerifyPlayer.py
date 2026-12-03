@@ -27,6 +27,7 @@ height = None
 stock = None
 clip = None
 saw_grenade = False
+reversal_height = None
 
 
 def record(case, **values):
@@ -53,7 +54,7 @@ def advance():
 
 
 def tick(_):
-    global mark, height, stock, clip, saw_grenade
+    global mark, height, stock, clip, saw_grenade, reversal_height
     try:
         assert time.monotonic() < deadline, f"Timeout at step {step}"
         world = editor.get_game_world()
@@ -71,10 +72,11 @@ def tick(_):
         saw_grenade = saw_grenade or bool(game.get_all_actors_of_class(world, grenade_class))
         if mark is None:
             mark = now
-            if step in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11):
+            if step in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13):
                 inject(controller, {1: "SwitchCamera", 2: "Crouching", 3: "Crouching", 4: "SelectSecondWeapon",
                                     5: "SelectGrenade", 7: "ShootBullet", 8: "SelectThirdWeapon",
-                                    9: "ShootBullet", 10: "ReloadingWeapon", 11: "AirStrike"}[step])
+                                    9: "ShootBullet", 10: "ReloadingWeapon", 11: "AirStrike",
+                                    12: "Crouching", 13: "Crouching"}[step])
 
         elapsed = now - mark
         if step == 0:
@@ -121,7 +123,16 @@ def tick(_):
         elif step == 11 and elapsed >= 0.5:
             assert props("IsAirStrikeTargeting")
             record("air_strike_input")
-        elif step == 12:
+        elif step == 12 and elapsed >= 0.12:
+            assert props("isCrouching") and 11 < current_height < height - 1, current_height
+            reversal_height = current_height
+        elif step == 13 and not props("isCrouching"):
+            assert current_height >= reversal_height - 3, (reversal_height, current_height)
+            if elapsed < 0.4:
+                return
+            assert abs(current_height - height) < 2, current_height
+            record("crouch_reversal", from_height=reversal_height, to_height=current_height)
+        elif step == 14:
             record("done")
             finish()
             return

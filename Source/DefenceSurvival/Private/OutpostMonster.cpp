@@ -220,9 +220,6 @@ void AOutpostMonster::DieNatively(FName SectionName)
     const float MontageLength = PlayAnimMontage(Object<UAnimMontage>(this, TEXT("DeathMotage")), 1.0f, SectionName);
     PlayMonsterSound(*this, TEXT("DeathSound"));
     SetMonsterBarVisible(*this, false);
-    if (const auto* Died = FindFProperty<FMulticastDelegateProperty>(GetClass(), TEXT("OnMonsterDied")))
-        if (auto* Delegate = Died->GetMulticastDelegate(Died->ContainerPtrToValuePtr<void>(this)))
-            Delegate->ProcessDelegate<UObject>(nullptr);
     NativeDied.Broadcast();
     if (MontageLength <= 0) DisableNativeMonster();
 }

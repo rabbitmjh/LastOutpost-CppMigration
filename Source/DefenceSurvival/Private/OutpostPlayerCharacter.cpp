@@ -35,6 +35,8 @@ AOutpostPlayerCharacter::AOutpostPlayerCharacter()
 {
     static const ConstructorHelpers::FObjectFinder<USoundBase> Footsteps(TEXT("/Game/M4A1/Cues/Cues_footSteps.Cues_footSteps"));
     FootstepSound = Footsteps.Object;
+    NativeCrouchTrack = CreateDefaultSubobject<UTimelineComponent>(TEXT("NativeCrouchTrack"));
+    NativeStandTrack = CreateDefaultSubobject<UTimelineComponent>(TEXT("NativeStandTrack"));
 }
 
 void AOutpostPlayerCharacter::OnConstruction(const FTransform& Transform)
@@ -59,18 +61,16 @@ void AOutpostPlayerCharacter::BeginPlay()
     InitializeNativeWeapons();
     InitializeNativeHelpPopup();
 
-    if (auto* Track = Object<UTimelineComponent>(this, TEXT("crouch")))
+    const auto ConfigureHeight = [this](UTimelineComponent& Track, UCurveFloat* Curve, float Duration)
     {
-        FOnTimelineEvent Update;
-        Update.BindDynamic(this, &AOutpostPlayerCharacter::UpdateCrouchTimeline);
-        Track->SetTimelinePostUpdateFunc(Update);
-    }
-    if (auto* Track = Object<UTimelineComponent>(this, TEXT("stand")))
-    {
-        FOnTimelineEvent Update;
-        Update.BindDynamic(this, &AOutpostPlayerCharacter::UpdateStandTimeline);
-        Track->SetTimelinePostUpdateFunc(Update);
-    }
+        if (!Curve) return;
+        FOnTimelineFloat Update;
+        Update.BindDynamic(this, &AOutpostPlayerCharacter::ApplyNativeCrouchHeight);
+        Track.AddInterpFloat(Curve, Update);
+        Track.SetTimelineLength(Duration);
+    };
+    ConfigureHeight(*NativeCrouchTrack, CrouchHeightCurve, CrouchHeightDuration);
+    ConfigureHeight(*NativeStandTrack, StandHeightCurve, StandHeightDuration);
 }
 
 void AOutpostPlayerCharacter::Tick(float DeltaSeconds)
@@ -220,8 +220,26 @@ void AOutpostPlayerCharacter::ToggleCrouch()
     const bool bCrouching = !Flag(this, TEXT("isCrouching"));
     Write<FBoolProperty>(this, TEXT("isCrouching"), bCrouching);
     if (bCrouching) Write<FBoolProperty>(this, TEXT("isRunning"), false);
-    if (auto* Track = Object<UTimelineComponent>(this, bCrouching ? TEXT("crouch") : TEXT("stand")))
-        Track->PlayFromStart();
+    auto* Track = bCrouching ? NativeCrouchTrack.Get() : NativeStandTrack.Get();
+    auto* Previous = bCrouching ? NativeStandTrack.Get() : NativeCrouchTrack.Get();
+    Previous->Stop();
+    const auto* Curve = bCrouching ? CrouchHeightCurve.Get() : StandHeightCurve.Get();
+    const auto* Arm = Object<USpringArmComponent>(this, TEXT("SpringArm"));
+    if (!Curve || !Arm) return;
+
+    // Continue from the current height when input reverses an in-progress transition.
+    const float Height = Arm->GetRelativeLocation().Z;
+    float Start = 0.0f;
+    float End = Track->GetTimelineLength();
+    const bool bRising = Curve->GetFloatValue(End) > Curve->GetFloatValue(Start);
+    for (int32 Step = 0; Step < 16; ++Step)
+    {
+        const float Middle = (Start + End) * 0.5f;
+        if ((Curve->GetFloatValue(Middle) < Height) == bRising) Start = Middle;
+        else End = Middle;
+    }
+    Track->SetPlaybackPosition((Start + End) * 0.5f, false, false);
+    Track->Play();
 }
 
 void AOutpostPlayerCharacter::ToggleCamera()
@@ -369,22 +387,6 @@ void AOutpostPlayerCharacter::ApplyNativeCrouchHeight(float Height)
         Arm->SetRelativeLocation(FVector(0.0, 0.0, Height));
 }
 
-void AOutpostPlayerCharacter::UpdateCrouchTimeline() { UpdateCrouchHeightFromTimeline(TEXT("crouch")); }
-void AOutpostPlayerCharacter::UpdateStandTimeline() { UpdateCrouchHeightFromTimeline(TEXT("stand")); }
-
-void AOutpostPlayerCharacter::UpdateCrouchHeightFromTimeline(FName Name)
-{
-    if (Object<UTimelineComponent>(this, Name))
-    {
-        const FString Prefix = Name.ToString() + TEXT("_arm_");
-        for (TFieldIterator<FFloatProperty> Field(GetClass()); Field; ++Field)
-            if (Field->GetName().StartsWith(Prefix))
-            {
-                ApplyNativeCrouchHeight(Field->GetPropertyValue_InContainer(this));
-                break;
-            }
-    }
-}
 
 void AOutpostPlayerCharacter::HandleNativeAttackPressed()
 {

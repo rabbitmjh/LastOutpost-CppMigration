@@ -112,6 +112,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Player")
     void ApplyNativeCrouchHeight(float Height);
 
+    UPROPERTY(EditDefaultsOnly, Category = "Crouch")
+    TObjectPtr<class UCurveFloat> CrouchHeightCurve;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Crouch")
+    TObjectPtr<class UCurveFloat> StandHeightCurve;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Crouch", meta = (ClampMin = "0.0"))
+    float CrouchHeightDuration = 0.0f;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Crouch", meta = (ClampMin = "0.0"))
+    float StandHeightDuration = 0.0f;
+
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
@@ -150,11 +162,11 @@ private:
     void StartBoost();
     void StopBoost();
     void ToggleCrouch();
-    UFUNCTION()
-    void UpdateCrouchTimeline();
-    UFUNCTION()
-    void UpdateStandTimeline();
-    void UpdateCrouchHeightFromTimeline(FName Name);
+    UPROPERTY()
+    TObjectPtr<class UTimelineComponent> NativeCrouchTrack;
+
+    UPROPERTY()
+    TObjectPtr<class UTimelineComponent> NativeStandTrack;
     void SelectFirstWeapon();
     void SelectSecondWeapon();
     void SelectThirdWeapon();
