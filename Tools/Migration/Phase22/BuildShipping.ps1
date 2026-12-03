@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32, 33)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33, 37)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -37,7 +37,7 @@ if ($Phase -ge 32) {
         if ($required -notin $packages) { throw "Shipping container is missing $required" }
     }
 }
-if ($Phase -eq 33 -and '/Game/Blueprints/weapons/Grenade/BP_Grenade' -notin $packages) {
+if ($Phase -ge 33 -and '/Game/Blueprints/weapons/Grenade/BP_Grenade' -notin $packages) {
     throw 'Shipping container is missing BP_Grenade.'
 }
 $packages | Set-Content -LiteralPath (Join-Path $root "Saved/phase${Phase}_cooked.txt") -Encoding utf8NoBOM

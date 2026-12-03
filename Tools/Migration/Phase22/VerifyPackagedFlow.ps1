@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32, 33)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33, 37)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -41,8 +41,8 @@ try {
     if ($process.ExitCode -or (Get-Content -LiteralPath $report -Tail 1) -ne 'PASS') {
         throw "Shipping flow probe failed ($($process.ExitCode))."
     }
-    if ($Phase -eq 33) {
-        $grenadeReport = Join-Path $saved 'phase33_packaged_grenade.txt'
+    if ($Phase -ge 33) {
+        $grenadeReport = Join-Path $saved "phase${Phase}_packaged_grenade.txt"
         if (Test-Path -LiteralPath $grenadeReport) { Clear-Content -LiteralPath $grenadeReport }
         $grenadeArguments = '-NullRHI -unattended -NoSplash -NoSound -UserDir="{0}" -OutpostFlowReport="{1}" -OutpostVerifyGrenade' -f $userDir,$grenadeReport
         $process = Start-Process -FilePath $probe -WorkingDirectory (Split-Path -Parent $probe) -ArgumentList $grenadeArguments -WindowStyle Hidden -PassThru
