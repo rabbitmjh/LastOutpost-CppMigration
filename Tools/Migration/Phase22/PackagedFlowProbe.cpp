@@ -5,11 +5,16 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
+#include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "InputAction.h"
+#include "InputKeyEventArgs.h"
+#include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -26,6 +31,7 @@ public:
         if (FParse::Value(FCommandLine::Get(), TEXT("OutpostFlowReport="), Report))
         {
             StartTime = FPlatformTime::Seconds();
+            bVerifyMouse = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyMouse"));
             TickHook = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FOutpostFlowProbeModule::Tick);
         }
     }
@@ -43,6 +49,12 @@ private:
     double StartTime = 0;
     TSet<TWeakObjectPtr<AOutpostMonster>> Active;
     TArray<int32> SpawnCounts = {0, 0, 0, 0, 0};
+    bool bVerifyMouse = false;
+    bool bMousePassed = false;
+    bool bMouseSent = false;
+    FRotator InitialLook;
+    double MouseCheckStarted = 0;
+    double MouseSentAt = 0;
 
     void Record(const FString& Line)
     {
@@ -74,6 +86,49 @@ private:
         Step = Next;
         Handler->OnClicked.Broadcast();
         return true;
+    }
+
+    bool VerifyMouse(APlayerController& PC)
+    {
+        const double Now = FPlatformTime::Seconds();
+        if (MouseCheckStarted == 0) MouseCheckStarted = Now;
+        auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC.GetLocalPlayer());
+        static const auto* Context = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Inputs/IMC_MouseLook.IMC_MouseLook"));
+        static const auto* Action = LoadObject<UInputAction>(nullptr, TEXT("/Game/Inputs/Actions/IA_MouseLook.IA_MouseLook"));
+        const bool bContextActive = Subsystem && Context && Subsystem->HasMappingContext(Context);
+        const bool bMapped = Subsystem && Action && Subsystem->QueryKeysMappedToAction(Action).Contains(EKeys::Mouse2D);
+        if (!bContextActive || !bMapped)
+        {
+            // Enhanced Input rebuilds the control mappings after map travel on a later frame.
+            if (Now - MouseCheckStarted < 2.0) return false;
+            Record(FString::Printf(TEXT("Mouse mapping missing: subsystem=%d context=%d action=%d active=%d Mouse2D=%d"),
+                Subsystem != nullptr, Context != nullptr, Action != nullptr, bContextActive, bMapped));
+            Finish(false);
+            return false;
+        }
+        if (!bMouseSent)
+        {
+            InitialLook = PC.GetControlRotation();
+            MouseSentAt = Now;
+            bMouseSent = true;
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseX, IE_Axis, 16.0f, 1));
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::MouseY, IE_Axis, 12.0f, 1));
+            return false;
+        }
+        const FRotator Delta = (PC.GetControlRotation() - InitialLook).GetNormalized();
+        if (FMath::Abs(Delta.Yaw) > 0.1 && FMath::Abs(Delta.Pitch) > 0.1)
+        {
+            Record(FString::Printf(TEXT("Cooked Mouse2D mapping: simulated mouse axes changed yaw %.2f and pitch %.2f"),
+                Delta.Yaw, Delta.Pitch));
+            bMousePassed = true;
+            return true;
+        }
+        if (Now - MouseSentAt > 2.0)
+        {
+            Record(TEXT("Active Mouse2D mapping did not rotate the controller"));
+            Finish(false);
+        }
+        return false;
     }
 
     void Tick(UWorld* World, ELevelTick, float)
@@ -111,6 +166,7 @@ private:
             if (Step == EStep::Waves)
             {
                 Player->SetCanBeDamaged(false);
+                if (bVerifyMouse && !bMousePassed && !VerifyMouse(*PC)) return;
                 UGameplayStatics::SetGlobalTimeDilation(World, 5.0f);
                 TSet<TWeakObjectPtr<AOutpostMonster>> Current;
                 for (TActorIterator<AOutpostMonster> Monster(World); Monster; ++Monster)

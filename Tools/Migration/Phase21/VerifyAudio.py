@@ -13,8 +13,10 @@ editor = ue.get_editor_subsystem(ue.UnrealEditorSubsystem)
 level = ue.get_editor_subsystem(ue.LevelEditorSubsystem)
 game = ue.GameplayStatics
 saved = ue.Paths.project_saved_dir()
-recording = os.path.join(saved, "Phase21_Mixer.wav")
-summary = os.path.join(saved, "phase21_audio.json")
+phase = 32 if "-OutpostPhase32Audio" in ue.SystemLibrary.get_command_line() else 21
+recording_name = f"Phase{phase}_Mixer"
+recording = os.path.join(saved, "BouncedWavFiles", recording_name + ".wav")
+summary = os.path.join(saved, f"phase{phase}_audio.json")
 audio = ue.get_default_object(ue.load_class(None, "/Script/AudioMixer.AudioMixerBlueprintLibrary"))
 subsystems = ue.get_default_object(ue.load_class(None, "/Script/Engine.SubsystemBlueprintLibrary"))
 shoot = ue.load_asset("/Game/Inputs/Actions/IA_ShootBullet")
@@ -40,7 +42,7 @@ def tick(_):
     global started, stopped, clip, peak_speed
     try:
         if time.monotonic() > deadline:
-            finish(result="timeout", peak_speed=peak_speed)
+            finish(result="timeout", peak_speed=peak_speed, clip_before=clip)
             return
         world = editor.get_game_world()
         pawn = game.get_player_pawn(world, 0) if world else None
@@ -63,7 +65,7 @@ def tick(_):
             peak_speed = max(peak_speed, pawn.get_velocity().length())
             return
         if not stopped:
-            audio.call_method("StopRecordingOutput", args=(world, ue.AudioRecordingExportType.WAV_FILE, "Phase21_Mixer", saved, None, None))
+            audio.call_method("StopRecordingOutput", args=(world, ue.AudioRecordingExportType.WAV_FILE, recording_name, "", None, None))
             stopped = True
             return
         if os.path.exists(recording) and os.path.getsize(recording) > 44:

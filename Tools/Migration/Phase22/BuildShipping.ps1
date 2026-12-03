@@ -1,9 +1,11 @@
+param([ValidateSet(22, 32)] [int] $Phase = 22)
+
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
 $engine = 'C:/Program Files/Epic Games/UE_5.8/Engine'
-$archive = Join-Path $root ('Packaging/LastOutpost-Cpp-Win64-Phase22-' + (Get-Date -Format yyyyMMdd-HHmmss))
-$log = Join-Path $root 'Saved/Logs/Phase22UAT.log'
+$archive = Join-Path $root (("Packaging/LastOutpost-Cpp-Win64-Phase${Phase}-") + (Get-Date -Format yyyyMMdd-HHmmss))
+$log = Join-Path $root "Saved/Logs/Phase${Phase}UAT.log"
 $maps = @('StartMap','GameMap','WinEndMap','LostEndMap')
 $mapArgument = ($maps | ForEach-Object { "/Game/Maps/$_" }) -join '+'
 $options = @('BuildCookRun', "-project=$project", '-noP4', '-unattended', '-utf8output',
@@ -14,8 +16,8 @@ if ($LASTEXITCODE) { throw "Win64 Shipping packaging failed ($LASTEXITCODE). See
 
 $staged = Join-Path $archive 'Windows'
 $container = Join-Path $staged 'DefenceSurvival/Content/Paks/DefenceSurvival-Windows.utoc'
-$manifest = Join-Path $root 'Saved/phase22_iostore.csv'
-$ioLog = Join-Path $root 'Saved/Logs/Phase22IoStore.log'
+$manifest = Join-Path $root "Saved/phase${Phase}_iostore.csv"
+$ioLog = Join-Path $root "Saved/Logs/Phase${Phase}IoStore.log"
 & "$engine/Binaries/Win64/UnrealPak.exe" "-ListContainer=$container" "-csv=$manifest" *> $ioLog
 if ($LASTEXITCODE) { throw "Reading the new IoStore failed. See $ioLog" }
 $packages = @(Import-Csv -LiteralPath $manifest | ForEach-Object {
@@ -24,7 +26,18 @@ $packages = @(Import-Csv -LiteralPath $manifest | ForEach-Object {
 foreach ($map in $maps) {
     if ("/Game/Maps/$map" -notin $packages) { throw "Shipping container is missing $map" }
 }
-$packages | Set-Content -LiteralPath (Join-Path $root 'Saved/phase22_cooked.txt') -Encoding utf8NoBOM
+if ($Phase -eq 32) {
+    $requiredPackages = @(
+        '/Game/Inputs/IMC_MouseLook'
+        '/Game/Inputs/Actions/IA_MouseLook'
+        '/Game/M4A1/Cues/Cues_footSteps'
+        '/Game/M4A1/Cues/Cues_VSS_M4A1_shoot'
+    )
+    foreach ($required in $requiredPackages) {
+        if ($required -notin $packages) { throw "Shipping container is missing $required" }
+    }
+}
+$packages | Set-Content -LiteralPath (Join-Path $root "Saved/phase${Phase}_cooked.txt") -Encoding utf8NoBOM
 
 $binary = Join-Path $staged 'DefenceSurvival/Binaries/Win64/DefenceSurvival-Win64-Shipping.exe'
 $results = foreach ($map in $maps) {
@@ -44,7 +57,8 @@ $results = foreach ($map in $maps) {
         if (!$process.HasExited) { Stop-Process -Id $process.Id }
     }
 }
-$results | Export-Csv -LiteralPath (Join-Path $root 'Saved/phase22_shipping_smoke.csv') -NoTypeInformation -Encoding utf8NoBOM
-$archive | Set-Content -LiteralPath (Join-Path $root 'Saved/phase22_archive.txt') -Encoding utf8NoBOM
+$results | Export-Csv -LiteralPath (Join-Path $root "Saved/phase${Phase}_shipping_smoke.csv") -NoTypeInformation -Encoding utf8NoBOM
+$archive | Set-Content -LiteralPath (Join-Path $root "Saved/phase${Phase}_archive.txt") -Encoding utf8NoBOM
 $results
+Write-Output "IoStore project packages: $($packages.Count)"
 Write-Output "Archive: $archive"
