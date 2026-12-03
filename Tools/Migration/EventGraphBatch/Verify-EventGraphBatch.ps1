@@ -1,0 +1,46 @@
+param([string] $Output = 'Docs/Migration/EventGraphBatchResults.csv')
+$ErrorActionPreference = 'Stop'
+$plan = Import-Csv Saved/eventgraph_batch_plan.tsv -Delimiter "`t" -Header Package,Extension,Before,After
+$before = Import-Csv Saved/eventgraph_batch_before.tsv -Delimiter "`t"
+$after = Import-Csv Saved/blueprint_audit.tsv -Delimiter "`t"
+$beforeCounts = $before | Where-Object { $_.Kind -eq 'Graph' -and $_.Graph -eq 'EventGraph' } | Group-Object Asset -AsHashTable -AsString
+$afterCounts = $after | Where-Object { $_.Kind -eq 'Graph' -and $_.Graph -eq 'EventGraph' } | Group-Object Asset -AsHashTable -AsString
+$results = foreach ($entry in $plan) {
+    if ($beforeCounts[$entry.Package].Detail -ne $entry.Before -or $afterCounts[$entry.Package].Detail -ne $entry.After) {
+        throw "EventGraph count mismatch for $($entry.Package)"
+    }
+    [pscustomobject]@{
+        Asset = $entry.Package
+        Before = [int]$entry.Before
+        After = [int]$entry.After
+        Removed = [int]$entry.Before - [int]$entry.After
+    }
+}
+$changed = @($results.Asset)
+$graphKinds = @('NodeIdentity','Node','ExecEdge','DataEdge','Graph','Notify')
+$weaponChildren = @('/Game/Blueprints/weapons/BP_Pistol_Lyra','/Game/Blueprints/weapons/BP_Rifle_M4A1',
+    '/Game/Blueprints/weapons/BP_Shotgun_Lyra')
+$protect = {
+    param($Rows)
+    $Rows | Where-Object { $_.Kind -in $graphKinds -and ($_.Graph -ne 'EventGraph' -or $_.Asset -notin $changed) } |
+        ForEach-Object {
+            $label = $_.Detail
+            # The same child node resolves to AActor after the empty BP override is removed.
+            if ($_.Asset -in $weaponChildren -and $_.Kind -eq 'Node' -and $_.Graph -eq 'EventGraph' -and
+                $_.NodeClass -eq 'K2Node_CallParentFunction' -and $label -in @(
+                    '/Game/Blueprints/weapons/BP_BaseWeapon.SKEL_BP_BaseWeapon_C::ReceiveBeginPlay',
+                    '/Script/Engine.Actor::ReceiveBeginPlay')) {
+                $label = 'ReceiveBeginPlay'
+            }
+            "$($_.Asset)|$($_.Kind)|$($_.Graph)|$($_.NodeClass)|$label"
+        } | Sort-Object
+}
+$protectedBefore = @(& $protect $before)
+$protectedAfter = @(& $protect $after)
+$difference = if ($protectedBefore.Count -and $protectedAfter.Count) { Compare-Object $protectedBefore $protectedAfter }
+if (!$protectedBefore.Count -or !$protectedAfter.Count -or $difference) {
+    $detail = ($difference | Select-Object -First 8 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join [Environment]::NewLine
+    throw ("A protected graph or animation notify changed." + [Environment]::NewLine + $detail)
+}
+$results | Export-Csv -LiteralPath $Output -NoTypeInformation -Encoding utf8NoBOM
+[pscustomobject]@{ Assets = @($results).Count; Removed = ($results | Measure-Object Removed -Sum).Sum }

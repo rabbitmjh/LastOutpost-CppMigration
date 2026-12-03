@@ -1,0 +1,33 @@
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
+$saved = Join-Path $root 'Saved'
+$project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
+$dryLog = Join-Path $saved 'Logs/BlueprintAudit.log'
+if (!(Select-String -LiteralPath $dryLog -SimpleMatch 'BatchGraph done:' -Quiet)) { throw 'Batch dry run required.' }
+$plan = @(Import-Csv -LiteralPath (Join-Path $saved 'eventgraph_batch_plan.tsv') -Delimiter "`t" -Header Package,Extension,Before,After)
+$scope = @('/Game/Blueprints/AirStrike/BP_AirStrike','/Game/Blueprints/Wave/BP_WaveManager',
+    '/Game/Blueprints/weapons/BP_BaseWeapon','/Game/Blueprints/weapons/Grenade/BP_Grenade')
+if ($plan.Count -ne $scope.Count -or (Compare-Object ($plan.Package | Sort-Object) ($scope | Sort-Object))) {
+    throw 'The dry run does not match the four gameplay Blueprint packages.'
+}
+$backup = Join-Path $saved ('EventGraphBatchBackup-' + [Guid]::NewGuid().ToString('N'))
+foreach ($entry in $plan) {
+    if ($entry.Extension -ne 'uasset') { throw 'Only Blueprint asset packages are in this save scope.' }
+    $relative = $entry.Package.Substring(6) + '.' + $entry.Extension
+    $original = Join-Path (Join-Path $root 'Content') $relative
+    $copy = Join-Path $backup $relative
+    New-Item -Path (Split-Path -Parent $copy) -ItemType Directory -Force | Out-Null
+    Copy-Item -LiteralPath $original -Destination $copy
+    if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) {
+        throw "Backup hash mismatch: $relative"
+    }
+}
+Copy-Item -LiteralPath (Join-Path $saved 'blueprint_audit.tsv') -Destination (Join-Path $saved 'eventgraph_batch_before.tsv')
+Write-Output "SHA-256 verified for $($plan.Count) assets. Backup $backup."
+$log = Join-Path $saved 'Logs/EventGraphBatchSave.log'
+$options = '"{0}" -run=OutpostScoreGraph -SaveEventGraphBatch -unattended -NullRHI -NoSound -EnablePlugins=AudioModulation -abslog="{1}"' -f $project,$log
+$editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
+$x = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
+if (!$x.WaitForExit(210000)) { Stop-Process -Id $x.Id; throw "Batch timed out. See $log" }
+if ($x.ExitCode -or !(Select-String -LiteralPath $log -SimpleMatch 'BatchGraph done:' -Quiet)) { throw "Batch failed ($($x.ExitCode)). See $log" }
+Select-String -LiteralPath $log -SimpleMatch 'BatchGraph done:', 'Success -' | ForEach-Object Line
