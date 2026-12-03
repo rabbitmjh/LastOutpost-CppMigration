@@ -5,6 +5,7 @@
 #include "Camera/CameraComponent.h"
 #include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
+#include "Components/LineBatchComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -43,6 +44,11 @@ void AOutpostPlayerCharacter::AimNativeGrenade()
         FVector::ZeroVector, FRotator(-90, 0, 0));
     if (!Preview) return;
     SetObject(this, TEXT("GrenadePreviewDecalRef"), Preview);
+    if (!GrenadeTrajectory)
+    {
+        GrenadeTrajectory = NewObject<ULineBatchComponent>(this);
+        GrenadeTrajectory->RegisterComponent();
+    }
     Write<FBoolProperty>(this, TEXT("bGrenadeAiming"), true);
     if (auto* InHand = Object<USceneComponent>(this, TEXT("GrenadeInHand"))) InHand->SetVisibility(true);
 }
@@ -68,6 +74,7 @@ void AOutpostPlayerCharacter::UpdateNativeGrenadePreview()
     Params.bTraceWithCollision = !Sphere;
     FPredictProjectilePathResult Path;
     bool bImpact = UGameplayStatics::PredictProjectilePath(this, Params, Path);
+    int32 VisiblePoints = Path.PathData.Num();
     if (Sphere)
     {
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(OutpostGrenadePreview), false, this);
@@ -79,6 +86,7 @@ void AOutpostPlayerCharacter::UpdateNativeGrenadePreview()
                 Path.PathData[Index].Location, FQuat::Identity, Sphere->GetCollisionObjectType(), Shape, Query, Responses))
             {
                 bImpact = true;
+                VisiblePoints = Index;
                 break;
             }
         }
@@ -91,10 +99,25 @@ void AOutpostPlayerCharacter::UpdateNativeGrenadePreview()
     }
     Preview->SetVisibility(bImpact);
     Write<FBoolProperty>(this, TEXT("HasGrenadeImpact"), bImpact);
+    if (GrenadeTrajectory)
+    {
+        GrenadeTrajectory->SetVisibility(true);
+        GrenadeTrajectory->Flush();
+        for (int32 Index = 3; Index < VisiblePoints; Index += 3)
+            GrenadeTrajectory->DrawPoint(Path.PathData[Index].Location, FLinearColor(0.10f, 0.85f, 1.0f), 5.0f, SDPG_World);
+        if (bImpact)
+            GrenadeTrajectory->DrawPoint(Path.HitResult.ImpactPoint + Path.HitResult.ImpactNormal * 5.0,
+                FLinearColor(1.0f, 0.55f, 0.06f), 11.0f, SDPG_World);
+    }
 }
 
 void AOutpostPlayerCharacter::DestroyNativeGrenadePreview()
 {
+    if (GrenadeTrajectory)
+    {
+        GrenadeTrajectory->Flush();
+        GrenadeTrajectory->SetVisibility(false);
+    }
     if (auto* Preview = Object<UDecalComponent>(this, TEXT("GrenadePreviewDecalRef")); IsValid(Preview)) Preview->DestroyComponent();
     SetObject(this, TEXT("GrenadePreviewDecalRef"), nullptr);
 }

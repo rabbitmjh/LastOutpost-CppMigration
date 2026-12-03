@@ -130,6 +130,7 @@ public:
 protected:
     virtual void OnConstruction(const FTransform& Transform) override;
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 
@@ -137,6 +138,8 @@ private:
     void UpdateNativeFootsteps();
     void PlayNativeFootstep();
     TWeakObjectPtr<AOutpostWeapon> SightAlignedWeapon;
+    FDelegateHandle SightPoseHandle;
+    void RefreshNativeSightAfterPose();
 
     UPROPERTY(EditDefaultsOnly, Category = "Player")
     TObjectPtr<class USoundBase> FootstepSound;
@@ -157,6 +160,8 @@ private:
     TWeakObjectPtr<AOutpostWeapon> PendingWeapon;
     void FinishNativeGrenadeMontage(class UAnimMontage* Montage, bool bInterrupted);
     void DestroyNativeGrenadePreview();
+    UPROPERTY(Transient)
+    TObjectPtr<class ULineBatchComponent> GrenadeTrajectory;
     void GetNativeGrenadeLaunch(const class UCameraComponent& Camera, FVector& Origin, FVector& Velocity) const;
     FVector GrenadeLaunchOffset = FVector::ZeroVector;
     FVector GrenadeLaunchVelocity = FVector::ZeroVector;

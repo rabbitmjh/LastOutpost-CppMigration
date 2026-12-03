@@ -13,7 +13,8 @@ game_defaults = ue.get_default_object(game)
 system = ue.get_default_object(ue.SystemLibrary)
 target_class = ue.load_class(None, "/Game/Blueprints/Monsters/Skeleton/BP_Skeleton.BP_Skeleton_C")
 actions = {name: ue.load_asset("/Game/Inputs/Actions/IA_" + name)
-           for name in ("SwitchCamera", "Aiming", "SelectSecondWeapon", "SelectThirdWeapon", "ShootBullet")}
+           for name in ("SwitchCamera", "Aiming", "SelectFirstWeapon", "SelectSecondWeapon", "SelectThirdWeapon", "ShootBullet")}
+advanced = "-OutpostPhase39" in ue.SystemLibrary.get_command_line()
 deadline = time.monotonic() + 65
 state = 0
 mark = 0
@@ -21,6 +22,8 @@ rows = []
 target = None
 old_view = None
 hip_rotation = None
+cover = None
+burst = {}
 
 
 def prop(obj, name):
@@ -63,8 +66,8 @@ def finish(**extra):
     ue.EditorPythonScripting.set_keep_python_script_alive(False)
 
 
-def tick(_):
-    global state, mark, target, old_view, hip_rotation
+def tick(delta_seconds):
+    global state, mark, target, old_view, hip_rotation, cover, burst
     try:
         assert time.monotonic() < deadline, f"Timed out at step {state}"
         world = editor.get_game_world()
@@ -72,7 +75,7 @@ def tick(_):
         if not player:
             return
         now = game.get_time_seconds(world)
-        if now < 2 or now - mark < 0.4 or prop(player, "IsSelectingWeapon"):
+        if now < 2 or (state != 15 and now - mark < 0.4) or prop(player, "IsSelectingWeapon"):
             return
         pc = game.get_player_controller(world, 0)
         subsystem = subsystems.call_method("GetLocalPlayerSubsystem", args=(pc, ue.EnhancedInputLocalPlayerSubsystem))
@@ -133,9 +136,50 @@ def tick(_):
                                                     for a, b in zip((restored.roll, restored.pitch, restored.yaw),
                                                                     (hip_rotation.roll, hip_rotation.pitch, hip_rotation.yaw)))
             if state == 12:
-                finish(passed=True)
+                if not advanced:
+                    finish(passed=True)
+                    return
+                inject("SelectFirstWeapon")
+            else:
+                inject("SelectSecondWeapon" if state == 4 else "SelectThirdWeapon")
+        elif state == 13:
+            assert prop(player, "ActiveWeapon") == prop(player, "Rifle")
+            prop(player, "character_movement").set_movement_mode(ue.MovementMode.MOVE_FLYING)
+            inject("Aiming")
+        elif state == 14:
+            assert prop(player, "isAiming")
+            burst = {"ammo": prop(prop(player, "ActiveWeapon"), "CurrentClip"), "max_speed": 0.0, "max_angle": 0.0}
+        elif state == 15:
+            weapon = prop(player, "ActiveWeapon")
+            view = game.get_player_camera_manager(world, 0)
+            control = pc.get_control_rotation()
+            pc.set_control_rotation(ue.Rotator(0, control.pitch, control.yaw + 80 * delta_seconds))
+            player.add_movement_input(ue.MathLibrary.get_right_vector(view.get_camera_rotation()), 1.0)
+            facing = ue.MathLibrary.get_forward_vector(view.get_camera_rotation())
+            burst["max_speed"] = max(burst["max_speed"], player.get_velocity().length())
+            burst["max_angle"] = max(burst["max_angle"], angle_between(facing, prop(weapon, "ScopeCamera").get_forward_vector()))
+            inject("ShootBullet")
+            if now - mark < 0.85:
                 return
-            inject("SelectSecondWeapon" if state == 4 else "SelectThirdWeapon")
+            burst["rounds"] = burst["ammo"] - prop(weapon, "CurrentClip")
+            prop(player, "character_movement").disable_movement()
+        elif state == 16:
+            weapon = prop(player, "ActiveWeapon")
+            view = game.get_player_camera_manager(world, 0)
+            origin = view.get_camera_location()
+            forward = ue.MathLibrary.get_forward_vector(view.get_camera_rotation())
+            muzzle = prop(weapon, "FP_Gun").get_socket_location("Muzzle")
+            lip = origin + (muzzle - origin) * 0.75
+            projected = sum(a * b for a, b in zip(xyz(lip-origin), xyz(forward)))
+            offset = (lip - origin - forward * projected).length()
+            assert offset > 1, "Test cover must be offset from the crosshair ray"
+            target = make_target(world, origin + forward * 500, 35)
+            cover = make_target(world, lip, min(5, offset * 0.4))
+            inject("ShootBullet")
+        elif state == 17:
+            finish(passed=True, burst=burst, cover_damage=500-prop(cover,"CurrentHP"),
+                   behind_cover_damage=500-prop(target,"CurrentHP"))
+            return
         else:
             finish(passed=True)
             return

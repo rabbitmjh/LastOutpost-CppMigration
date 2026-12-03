@@ -1,4 +1,4 @@
-param([switch] $Baseline)
+param([switch] $Baseline, [switch] $Phase39)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $project = Join-Path $root 'DefenceSurvival.uproject'
@@ -7,6 +7,7 @@ $report = Join-Path $root 'Saved/phase38_aim.json'
 $log = Join-Path $root 'Saved/Logs/Phase38Aim.log'
 $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'
 $argsLine = '"{0}" /Game/Maps/GameMap -unattended -NullRHI -NoSound -EnablePlugins=PythonScriptPlugin -ExecutePythonScript="{1}" -abslog="{2}"' -f $project,$probe,$log
+if ($Phase39) { $argsLine += ' -OutpostPhase39' }
 $start = [DateTime]::UtcNow
 $process = Start-Process -FilePath $editor -ArgumentList $argsLine -WindowStyle Hidden -PassThru
 if (!$process.WaitForExit(110000)) { Stop-Process -Id $process.Id; throw 'Aim test timed out.' }
@@ -23,3 +24,10 @@ if ($Baseline) {
     if ($failed.Count) { throw "ADS axis, reticle hit or hip camera regression. See $report" }
 }
 $row.rows | Select-Object weapon, scope_error_degrees, look_change_degrees, target_damage, camera_uses_control_rotation, hip_uses_control_rotation
+if ($Phase39) {
+    $row | Select-Object burst, cover_damage, behind_cover_damage | ConvertTo-Json -Compress
+    if ($row.burst.rounds -lt 3 -or $row.burst.max_speed -lt 50 -or $row.burst.max_angle -gt 3 -or
+        $row.cover_damage -le 0 -or $row.behind_cover_damage -ne 0) {
+        throw "Moving ADS burst or protruding-muzzle cover regression. See $report"
+    }
+}

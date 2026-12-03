@@ -103,27 +103,42 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
     if (!Gun || !Camera) return;
 
     const bool bShotgun = EnumValue(this, TEXT("weaponType")) == Shotgun;
-    const FVector Muzzle = Gun->GetSocketLocation(TEXT("Muzzle"));
     FVector ViewOrigin = Camera->GetComponentLocation();
     FRotator ViewRotation = Camera->GetComponentRotation();
     if (const auto* Controller = Cast<APlayerController>(Shooter.GetController()))
         Controller->GetPlayerViewPoint(ViewOrigin, ViewRotation);
 
+    const bool bAiming = Flag(&Shooter, TEXT("isAiming"));
+    if (bAiming)
+        if (const auto* Scope = Object<UCameraComponent>(this, TEXT("ScopeCamera")))
+            AlignNativeSight(Shooter.GetViewRotation(), *Scope);
+    const FVector Muzzle = Gun->GetSocketLocation(TEXT("Muzzle"));
     const FVector Forward = ViewRotation.Vector();
     const double Range = bShotgun ? 1000.0 : 1000000.0;
     const float SpreadYaw = Number(this, TEXT("Spread_Right"));
     const float SpreadPitch = Number(this, TEXT("Spread_Up"));
-    const TArray<AActor*> IgnoredActors{&Shooter};
+    const TArray<AActor*> IgnoredActors{&Shooter, this};
 
     Write<FBoolProperty>(&Shooter, TEXT("isShooting"), true);
     if (MuzzleEffect)
     {
-        const FRotator FlashRotation = Flag(&Shooter, TEXT("isAiming")) ? ViewRotation : Gun->GetSocketRotation(TEXT("Muzzle"));
+        const FRotator FlashRotation = bAiming ? ViewRotation : Gun->GetSocketRotation(TEXT("Muzzle"));
         UGameplayStatics::SpawnEmitterAttached(MuzzleEffect, Gun, TEXT("Muzzle"), Muzzle,
             FlashRotation, EAttachLocation::KeepWorldPosition);
     }
     if (auto* Sound = Object<USoundBase>(this, TEXT("shootEffectSound")))
         UGameplayStatics::PlaySoundAtLocation(this, Sound, Gun->GetComponentLocation());
+
+    // A barrel pushed through a corner must not start its shot on the far side.
+    FHitResult BarrelBlock;
+    if (bAiming && UKismetSystemLibrary::LineTraceSingle(this, ViewOrigin, Muzzle, TraceTypeQuery2, false,
+        IgnoredActors, EDrawDebugTrace::None, BarrelBlock, true))
+    {
+        ApplyNativeHit(BarrelBlock);
+        PlayNativeImpact(BarrelBlock, *Camera);
+        ApplyNativeRecoil();
+        return;
+    }
 
     for (int32 Pellet = 0; Pellet < (bShotgun ? ShotgunPellets : 1); ++Pellet)
     {

@@ -11,6 +11,7 @@ actions = {key: ue.load_asset("/Game/Inputs/Actions/IA_" + key)
            for key in ("SelectGrenade", "ShootBullet")}
 grenade_class = ue.load_class(None, "/Game/Blueprints/weapons/Grenade/BP_Grenade.BP_Grenade_C")
 saved = ue.Paths.project_saved_dir()
+check_trajectory = "-OutpostPhase39" in ue.SystemLibrary.get_command_line()
 deadline = time.monotonic() + 50
 stage = "equip"
 mark = 0
@@ -37,7 +38,7 @@ def finish(**result):
 
 
 def tick(_):
-    global stage, mark, grenade
+    global stage, mark, grenade, trajectory
     try:
         assert time.monotonic() < deadline, f"Timed out at {stage}"
         world = editor.get_game_world()
@@ -60,6 +61,10 @@ def tick(_):
             stage = "aim"
             mark = now
         elif stage == "aim" and props("bGrenadeAiming") and now - mark > 1.2:
+            if check_trajectory:
+                trajectory = player.get_component_by_class(ue.load_class(None, "/Script/Engine.LineBatchComponent"))
+                assert trajectory and trajectory.get_editor_property("visible"), "Trajectory not visible during aim"
+                info["trajectory_visible_during_aim"] = True
             info["preview_velocity"] = xyz(props("PredictedGrenadeVelocity"))
             info["preview_impact"] = props("HasGrenadeImpact")
             decal = props("GrenadePreviewDecalRef")
@@ -70,6 +75,9 @@ def tick(_):
         elif stage == "release":
             if not props("bThrowingGrenade"):
                 return
+            if check_trajectory:
+                assert not trajectory.get_editor_property("visible"), "Trajectory survived release"
+                info["trajectory_cleared_on_release"] = True
             aim = pc.get_control_rotation()
             pc.set_control_rotation(ue.Rotator(0, -45, aim.yaw + 25))
             mark = now

@@ -1,4 +1,4 @@
-param([switch] $Baseline)
+param([switch] $Baseline, [switch] $Phase39)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -8,6 +8,7 @@ $report = Join-Path $root 'Saved/phase33_grenade.json'
 $log = Join-Path $root 'Saved/Logs/Phase33Grenade.log'
 $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'
 $options = '"{0}" /Game/Maps/GameMap -unattended -NullRHI -NoSound -EnablePlugins=PythonScriptPlugin -ExecutePythonScript="{1}" -abslog="{2}"' -f $project,$probe,$log
+if ($Phase39) { $options += ' -OutpostPhase39' }
 $started = [DateTime]::UtcNow
 $process = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
 if (!$process.WaitForExit(110000)) { Stop-Process -Id $process.Id; throw "Grenade probe timed out. See $log" }

@@ -49,6 +49,8 @@ void AOutpostPlayerCharacter::OnConstruction(const FTransform& Transform)
 void AOutpostPlayerCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    SightPoseHandle = GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(
+        FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &AOutpostPlayerCharacter::RefreshNativeSightAfterPose));
     using namespace OutpostBlueprint;
     if (auto* PC = Cast<APlayerController>(GetController())) PC->bShowMouseCursor = false;
     Write<FDoubleProperty>(this, TEXT("curentHealth"), Number(this, TEXT("maxHealth"), 120.0));
@@ -71,6 +73,22 @@ void AOutpostPlayerCharacter::BeginPlay()
     };
     ConfigureHeight(*NativeCrouchTrack, CrouchHeightCurve, CrouchHeightDuration);
     ConfigureHeight(*NativeStandTrack, StandHeightCurve, StandHeightDuration);
+}
+
+void AOutpostPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    GetMesh()->UnregisterOnBoneTransformsFinalizedDelegate(SightPoseHandle);
+    DestroyNativeGrenadePreview();
+    Super::EndPlay(EndPlayReason);
+}
+
+void AOutpostPlayerCharacter::RefreshNativeSightAfterPose()
+{
+    if (!Flag(this, TEXT("isAiming")) || Flag(this, TEXT("isDead"))) return;
+    auto* Weapon = SightAlignedWeapon.Get();
+    if (Weapon && Weapon == Object<AOutpostWeapon>(this, TEXT("ActiveWeapon")))
+        if (const auto* Scope = Object<UCameraComponent>(Weapon, TEXT("ScopeCamera")))
+            Weapon->AlignNativeSight(GetViewRotation(), *Scope);
 }
 
 void AOutpostPlayerCharacter::Tick(float DeltaSeconds)
