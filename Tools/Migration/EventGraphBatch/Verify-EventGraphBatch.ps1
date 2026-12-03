@@ -1,7 +1,12 @@
-param([string] $Output = 'Docs/Migration/EventGraphBatchResults.csv')
+param([string] $Output, [switch] $Phase26)
 $ErrorActionPreference = 'Stop'
-$plan = Import-Csv Saved/eventgraph_batch_plan.tsv -Delimiter "`t" -Header Package,Extension,Before,After
-$before = Import-Csv Saved/eventgraph_batch_before.tsv -Delimiter "`t"
+if (!$Output) {
+    $Output = if ($Phase26) { 'Docs/Migration/Phase26Results.csv' } else { 'Docs/Migration/EventGraphBatchResults.csv' }
+}
+$planPath = if ($Phase26) { 'Saved/phase26_plan.tsv' } else { 'Saved/eventgraph_batch_plan.tsv' }
+$beforePath = if ($Phase26) { 'Saved/phase26_before.tsv' } else { 'Saved/eventgraph_batch_before.tsv' }
+$plan = Import-Csv $planPath -Delimiter "`t" -Header Package,Extension,Before,After
+$before = Import-Csv $beforePath -Delimiter "`t"
 $after = Import-Csv Saved/blueprint_audit.tsv -Delimiter "`t"
 $beforeCounts = $before | Where-Object { $_.Kind -eq 'Graph' -and $_.Graph -eq 'EventGraph' } | Group-Object Asset -AsHashTable -AsString
 $afterCounts = $after | Where-Object { $_.Kind -eq 'Graph' -and $_.Graph -eq 'EventGraph' } | Group-Object Asset -AsHashTable -AsString
@@ -26,7 +31,7 @@ $protect = {
         ForEach-Object {
             $label = $_.Detail
             # The same child node resolves to AActor after the empty BP override is removed.
-            if ($_.Asset -in $weaponChildren -and $_.Kind -eq 'Node' -and $_.Graph -eq 'EventGraph' -and
+            if (!$Phase26 -and $_.Asset -in $weaponChildren -and $_.Kind -eq 'Node' -and $_.Graph -eq 'EventGraph' -and
                 $_.NodeClass -eq 'K2Node_CallParentFunction' -and $label -in @(
                     '/Game/Blueprints/weapons/BP_BaseWeapon.SKEL_BP_BaseWeapon_C::ReceiveBeginPlay',
                     '/Script/Engine.Actor::ReceiveBeginPlay')) {

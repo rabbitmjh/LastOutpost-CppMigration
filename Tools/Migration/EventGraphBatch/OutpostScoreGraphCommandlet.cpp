@@ -155,19 +155,31 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     Registry.SearchAllAssets(true);
     TArray<FEdit> Edits;
     int32 Reviewed = 0;
+    const bool bAnimation = FParse::Param(*Params, TEXT("Phase26"));
+    const TSet<FString> AnimationScope{
+        TEXT("/Game/Animation/Drone/ABP_Drone"),
+        TEXT("/Game/Animation/Monsters/Lizard/Dragonide/ABP_Dragonide"),
+        TEXT("/Game/Animation/Monsters/Skeleton/ABP_Skeleton"),
+        TEXT("/Game/Animation/Player/ABP_PlayerCharacter"),
+        TEXT("/Game/Animation/Player/Unarmed/ABP_Unarmed_Player"),
+        TEXT("/Game/M4A1/Animations/weapons/AB_M4A1"),
+        TEXT("/Game/Weapons/Pistol/Animations/ABP_Weap_Pistol"),
+        TEXT("/Game/Weapons/Shotgun/Animations/ABP_Weap_Shotgun")};
     const TSet<FString> GameplayScope{
         TEXT("/Game/Blueprints/AirStrike/BP_AirStrike"),
         TEXT("/Game/Blueprints/Wave/BP_WaveManager"),
         TEXT("/Game/Blueprints/weapons/BP_BaseWeapon"),
         TEXT("/Game/Blueprints/weapons/Grenade/BP_Grenade")};
+    const auto& Scope = bAnimation ? AnimationScope : GameplayScope;
     for (const FString& Package : Seed)
     {
-        if (!GameplayScope.Contains(Package)) continue;
+        if (!Scope.Contains(Package)) continue;
         TArray<FAssetData> Assets;
         if (!Registry.GetAssetsByPackageName(FName(*Package), Assets)) continue;
         for (const auto& Entry : Assets)
         {
             const FString Class = Entry.AssetClassPath.GetAssetName().ToString();
+            if (bAnimation && Class != TEXT("AnimBlueprint")) return 9;
             if (!Class.EndsWith(TEXT("Blueprint")) && !(Class == TEXT("World") && Package.StartsWith(TEXT("/Game/Maps/")))) continue;
             auto* Asset = Entry.GetAsset();
             if (!Asset) return 2;
@@ -182,7 +194,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         }
     }
 
-    if (Reviewed != GameplayScope.Num()) return 8;
+    if (Reviewed != Scope.Num()) return 8;
     Edits.Sort([](const FEdit& A, const FEdit& B) { return A.Asset->GetOutermost()->GetFName().LexicalLess(B.Asset->GetOutermost()->GetFName()); });
     FString Plan;
     int32 Total = 0;
@@ -193,7 +205,8 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         Plan += FString::Printf(TEXT("%s\t%s\t%d\t%d\n"), *Edit.Asset->GetOutermost()->GetName(),
             Edit.Asset->IsA<UWorld>() ? TEXT("umap") : TEXT("uasset"), Before, Before - Edit.Removed.Num());
     }
-    const FString PlanPath = FPaths::ProjectSavedDir() / TEXT("eventgraph_batch_plan.tsv");
+    const FString PlanPath = FPaths::ProjectSavedDir() / (bAnimation ? TEXT("phase26_plan.tsv") : TEXT("eventgraph_batch_plan.tsv"));
+    if (bAnimation && (Edits.Num() != 8 || Total != 208)) return 10;
     const bool bSave = Params.Contains(TEXT("SaveEventGraphBatch"));
     if (bSave)
     {

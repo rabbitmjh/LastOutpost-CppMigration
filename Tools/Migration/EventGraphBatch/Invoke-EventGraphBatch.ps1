@@ -1,14 +1,26 @@
+param([switch] $Phase26)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $saved = Join-Path $root 'Saved'
 $project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
 $dryLog = Join-Path $saved 'Logs/BlueprintAudit.log'
 if (!(Select-String -LiteralPath $dryLog -SimpleMatch 'BatchGraph done:' -Quiet)) { throw 'Batch dry run required.' }
-$plan = @(Import-Csv -LiteralPath (Join-Path $saved 'eventgraph_batch_plan.tsv') -Delimiter "`t" -Header Package,Extension,Before,After)
+$planName = if ($Phase26) { 'phase26_plan.tsv' } else { 'eventgraph_batch_plan.tsv' }
+$beforeName = if ($Phase26) { 'phase26_before.tsv' } else { 'eventgraph_batch_before.tsv' }
+$plan = @(Import-Csv -LiteralPath (Join-Path $saved $planName) -Delimiter "`t" -Header Package,Extension,Before,After)
 $scope = @('/Game/Blueprints/AirStrike/BP_AirStrike','/Game/Blueprints/Wave/BP_WaveManager',
     '/Game/Blueprints/weapons/BP_BaseWeapon','/Game/Blueprints/weapons/Grenade/BP_Grenade')
+if ($Phase26) {
+    $scope = (Import-Csv -LiteralPath (Join-Path $root 'Docs/Migration/EventGraphBatchDryRun.csv')) |
+        Where-Object { $_.Result -eq 'SaveDeferred' -and $_.Asset -match '^/Game/(Animation/|M4A1/Animations/|Weapons/.*/Animations/)' }
+    $scope = @($scope.Asset)
+    if ($scope.Count -ne 8 -or @($plan | Where-Object { $_.After -ne '0' }).Count -or
+        ($plan | Measure-Object Before -Sum).Sum -ne 208) {
+        throw 'Phase 26 must remove exactly the 208 audited Animation Blueprint EventGraph nodes.'
+    }
+}
 if ($plan.Count -ne $scope.Count -or (Compare-Object ($plan.Package | Sort-Object) ($scope | Sort-Object))) {
-    throw 'The dry run does not match the four gameplay Blueprint packages.'
+    throw 'The dry run does not match the selected Blueprint packages.'
 }
 $backup = Join-Path $saved ('EventGraphBatchBackup-' + [Guid]::NewGuid().ToString('N'))
 foreach ($entry in $plan) {
@@ -22,10 +34,11 @@ foreach ($entry in $plan) {
         throw "Backup hash mismatch: $relative"
     }
 }
-Copy-Item -LiteralPath (Join-Path $saved 'blueprint_audit.tsv') -Destination (Join-Path $saved 'eventgraph_batch_before.tsv')
+Copy-Item -LiteralPath (Join-Path $saved 'blueprint_audit.tsv') -Destination (Join-Path $saved $beforeName)
 Write-Output "SHA-256 verified for $($plan.Count) assets. Backup $backup."
 $log = Join-Path $saved 'Logs/EventGraphBatchSave.log'
 $options = '"{0}" -run=OutpostScoreGraph -SaveEventGraphBatch -unattended -NullRHI -NoSound -EnablePlugins=AudioModulation -abslog="{1}"' -f $project,$log
+if ($Phase26) { $options += " -Phase26" }
 $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $x = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
 if (!$x.WaitForExit(210000)) { Stop-Process -Id $x.Id; throw "Batch timed out. See $log" }

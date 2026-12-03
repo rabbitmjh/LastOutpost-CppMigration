@@ -1,0 +1,40 @@
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
+$saved = Join-Path $root 'Saved'
+$project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
+$editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe'
+
+function Invoke-CombatProbe([string] $Name) {
+    $probe = (Join-Path $saved "phase16_$Name.py").Replace('\', '/')
+    $report = Join-Path $saved "phase16_${Name}_native.jsonl"
+    $log = Join-Path $saved "Logs/Phase26_$Name.log"
+    $before = if (Test-Path -LiteralPath $report) { @(Get-Content -LiteralPath $report).Count } else { 0 }
+    $options = '"{0}" /Game/Maps/GameMap -unattended -NullRHI -NoSound -EnablePlugins=PythonScriptPlugin,AudioModulation -ExecutePythonScript="{1}" -abslog="{2}"' -f $project,$probe,$log
+    $process = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
+    if (!$process.WaitForExit(120000)) { Stop-Process -Id $process.Id; throw "Phase 26 $Name probe timed out." }
+    if ($process.ExitCode) { throw "Phase 26 $Name probe failed. See $log" }
+    $fresh = @(Get-Content -LiteralPath $report | Select-Object -Skip $before)
+    $rows = @($fresh | ConvertFrom-Json)
+    if (!$rows.Count -or @($rows | Where-Object error).Count) { throw "Phase 26 $Name probe returned no usable results. See $report" }
+    $fresh | Set-Content -LiteralPath (Join-Path $saved "phase26_$Name.jsonl") -Encoding utf8NoBOM
+    $rows
+}
+
+if ((Get-Content -LiteralPath (Join-Path $saved 'phase16_mode.txt') -Raw).Trim() -ne 'native') {
+    throw 'The combat probes must use the native runtime.'
+}
+& "$root/Tools/Migration/Phase25/Verify-Phase25Runtime.ps1"
+
+$monsters = @(Invoke-CombatProbe 'monster')
+$attacks = @($monsters | Where-Object { $null -ne $_.attack_damage })
+$returns = @($monsters | Where-Object returned)
+if (!$monsters[-1].done -or ($attacks.attack_damage -join ',') -ne '5,10,15' -or
+    @($returns | Where-Object { $_.returned.hidden -and !$_.reused.hidden -and $_.reused.hp -gt 0 }).Count -ne 3) {
+    throw 'Monster hit, death or pool reuse checks failed.'
+}
+$drone = @(Invoke-CombatProbe 'drone')
+if ($drone.Count -ne 1 -or !$drone[0].behavior_running -or !$drone[0].moved -or !$drone[0].entered -or
+    !$drone[0].exited -or $drone[0].hp_after -ne 490) {
+    throw 'Drone follow, fire or overlap checks failed.'
+}
+Write-Output 'Phase 26 monster and drone combat checks passed.'
