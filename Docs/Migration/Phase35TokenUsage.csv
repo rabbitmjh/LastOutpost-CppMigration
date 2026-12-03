@@ -1,0 +1,5 @@
+"source","response_number","input_tokens","cached_input_tokens","output_tokens","reasoning_output_tokens","total_tokens"
+"approval_review","1","52969","49792","117","37","53086"
+"approval_review","2","53619","52736","80","0","53699"
+"codex","1","97055","96896","153","0","97208"
+"codex","2","97340","97024","90","0","97430"

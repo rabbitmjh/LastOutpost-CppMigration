@@ -1,12 +1,12 @@
-param([switch] $Phase26, [switch] $Phase27, [switch] $Phase28, [switch] $Phase29, [switch] $Phase30)
+param([switch] $Phase26, [switch] $Phase27, [switch] $Phase28, [switch] $Phase29, [switch] $Phase30, [switch] $Phase35)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $saved = Join-Path $root 'Saved'
 $project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
 $dryLog = Join-Path $saved 'Logs/BlueprintAudit.log'
 if (!(Select-String -LiteralPath $dryLog -SimpleMatch 'BatchGraph done:' -Quiet)) { throw 'Batch dry run required.' }
-$planName = if ($Phase26) { 'phase26_plan.tsv' } elseif ($Phase27) { 'phase27_plan.tsv' } elseif ($Phase28) { 'phase28_plan.tsv' } elseif ($Phase29) { 'phase29_plan.tsv' } elseif ($Phase30) { 'phase30_plan.tsv' } else { 'eventgraph_batch_plan.tsv' }
-$beforeName = if ($Phase26) { 'phase26_before.tsv' } elseif ($Phase27) { 'phase27_before.tsv' } elseif ($Phase28) { 'phase28_before.tsv' } elseif ($Phase29) { 'phase29_before.tsv' } elseif ($Phase30) { 'phase30_before.tsv' } else { 'eventgraph_batch_before.tsv' }
+$planName = if ($Phase26) { 'phase26_plan.tsv' } elseif ($Phase27) { 'phase27_plan.tsv' } elseif ($Phase28) { 'phase28_plan.tsv' } elseif ($Phase29) { 'phase29_plan.tsv' } elseif ($Phase30) { 'phase30_plan.tsv' } elseif ($Phase35) { 'phase35_plan.tsv' } else { 'eventgraph_batch_plan.tsv' }
+$beforeName = if ($Phase26) { 'phase26_before.tsv' } elseif ($Phase27) { 'phase27_before.tsv' } elseif ($Phase28) { 'phase28_before.tsv' } elseif ($Phase29) { 'phase29_before.tsv' } elseif ($Phase30) { 'phase30_before.tsv' } elseif ($Phase35) { 'phase35_before.tsv' } else { 'eventgraph_batch_before.tsv' }
 $plan = @(Import-Csv -LiteralPath (Join-Path $saved $planName) -Delimiter "`t" -Header Package,Extension,Before,After)
 $scope = @('/Game/Blueprints/AirStrike/BP_AirStrike','/Game/Blueprints/Wave/BP_WaveManager',
     '/Game/Blueprints/weapons/BP_BaseWeapon','/Game/Blueprints/weapons/Grenade/BP_Grenade')
@@ -47,6 +47,14 @@ if ($Phase30) {
     }
     $scope = @($plan.Package | Sort-Object -Unique)
 }
+if ($Phase35) {
+    $expected = @('/Game/Blueprints/Monsters/BP_MonsterBase|25|22', '/Game/Blueprints/Player/BP_Character|25|23')
+    $actual = @($plan | ForEach-Object { "$($_.Package)|$($_.Before)|$($_.After)" })
+    if ($actual.Count -ne $expected.Count -or (Compare-Object $expected $actual)) {
+        throw 'Phase 35 plan differs from the two reviewed EventGraph branches.'
+    }
+    $scope = @($plan.Package | Sort-Object -Unique)
+}
 if ($plan.Count -ne $scope.Count -or (Compare-Object ($plan.Package | Sort-Object) ($scope | Sort-Object))) {
     throw 'The dry run does not match the selected Blueprint packages.'
 }
@@ -72,6 +80,7 @@ if ($Phase27) { $options += " -Phase27" }
 if ($Phase28) { $options += " -Phase28" }
 if ($Phase29) { $options += " -Phase29" }
 if ($Phase30) { $options += " -Phase30" }
+if ($Phase35) { $options += " -Phase35" }
 $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $x = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
 if (!$x.WaitForExit(210000)) { Stop-Process -Id $x.Id; throw "Batch timed out. See $log" }

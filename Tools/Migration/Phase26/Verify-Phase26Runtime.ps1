@@ -1,4 +1,4 @@
-param([ValidateSet(26, 27, 30)] [int] $Phase = 26, [switch] $CombatOnly)
+param([ValidateSet(26, 27, 30, 35)] [int] $Phase = 26, [switch] $CombatOnly)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -8,12 +8,12 @@ $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor
 
 function Invoke-CombatProbe([string] $Name) {
     $probe = Join-Path $saved "phase16_$Name.py"
-    if ($Phase -eq 30 -and $Name -eq 'drone') {
+    if ($Phase -in 30, 35 -and $Name -eq 'drone') {
         $body = [IO.File]::ReadAllText($probe).Replace('"DroneAttack"', '"AttackNativeTarget"')
-        $probe = Join-Path $saved 'phase30_drone_probe.py'
+        $probe = Join-Path $saved "phase${Phase}_drone_probe.py"
         [IO.File]::WriteAllText($probe, $body)
     }
-    if ($Phase -eq 30 -and $Name -eq 'monster') {
+    if ($Phase -in 30, 35 -and $Name -eq 'monster') {
         $body = [IO.File]::ReadAllText($probe).Replace("            monster.call_method(`"Attack`",args=(`"None`",))", '')
         $body = $body.Replace('            observed=observed or bool(brain and brain.is_running() and prop(monster,"TargetActor")==p)', @'
             acquired=bool(brain and brain.is_running() and prop(monster,"TargetActor")==p)
@@ -22,7 +22,7 @@ function Invoke-CombatProbe([string] $Name) {
             observed=observed or acquired
 '@)
         $body = $body.Replace('now-start>3.5', 'now-start>6')
-        $probe = Join-Path $saved 'phase30_monster_probe.py'
+        $probe = Join-Path $saved "phase${Phase}_monster_probe.py"
         [IO.File]::WriteAllText($probe, $body)
     }
     $probe = $probe.Replace('\', '/')

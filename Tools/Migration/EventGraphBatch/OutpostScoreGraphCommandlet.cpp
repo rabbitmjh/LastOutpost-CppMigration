@@ -30,18 +30,28 @@
 
 namespace
 {
-void QueueReferences(const UEdGraphNode& Node, const TMap<FName, UEdGraphNode*>& Events, TArray<UEdGraphNode*>& Pending)
+void QueueReferences(const UEdGraphNode& Node, const TMap<FName, UEdGraphNode*>& Events, TArray<UEdGraphNode*>& Pending, bool bPhase35)
 {
     const auto Queue = [&](FName Name)
     {
         if (auto* const* Event = Events.Find(Name)) Pending.Add(*Event);
     };
-    if (const auto* Call = Cast<UK2Node_CallFunction>(&Node)) Queue(Call->FunctionReference.GetMemberName());
+    const auto* Call = Cast<UK2Node_CallFunction>(&Node);
+    const UFunction* Target = Call && bPhase35 ? Call->GetTargetFunction() : nullptr;
+    if (Call && !(Target && Target->GetPathName() == TEXT("/Script/Engine.Controller:StopMovement")))
+        Queue(Call->FunctionReference.GetMemberName());
+
+    // The weapon's timer defaults its unconnected Object pin to the weapon itself.
+    const auto* TimerObject = Target && Target->GetPathName() == TEXT("/Script/Engine.KismetSystemLibrary:K2_SetTimer")
+        ? Node.FindPin(TEXT("Object"), EGPD_Input) : nullptr;
+    const bool bWeaponTimer = TimerObject && TimerObject->LinkedTo.IsEmpty() && !TimerObject->DefaultObject &&
+        Node.GetOutermost()->GetName() == TEXT("/Game/Blueprints/weapons/BP_BaseWeapon");
     if (const auto* Event = Cast<UK2Node_Event>(&Node); Event && !Event->IsA<UK2Node_CustomEvent>())
         Queue(Event->EventReference.GetMemberName());
     if (const auto* Delegate = Cast<UK2Node_CreateDelegate>(&Node)) Queue(Delegate->GetFunctionName());
     for (const auto* Pin : Node.Pins)
-        if (!Pin->DefaultValue.IsEmpty()) Queue(FName(*Pin->DefaultValue));
+        if (!Pin->DefaultValue.IsEmpty() && !(bWeaponTimer && Pin->PinName == TEXT("FunctionName") &&
+            Pin->DefaultValue.Equals(TEXT("shootBullet"), ESearchCase::IgnoreCase))) Queue(FName(*Pin->DefaultValue));
 }
 }
 
@@ -140,7 +150,7 @@ bool HasLinkedExec(const UEdGraphNode& Node)
     return false;
 }
 
-bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetRegistry& Registry, TArray<FEdit>& Edits, bool bAuditRemaining)
+bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetRegistry& Registry, TArray<FEdit>& Edits, bool bAuditRemaining, bool bPhase35)
 {
     TArray<UEdGraphNode*> Pending;
     TMap<FName, UEdGraphNode*> Eligible;
@@ -151,7 +161,11 @@ bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetReg
         {
             if (Event->IsA<UK2Node_CustomEvent>())
             {
-                if (bAuditRemaining || (IsLegacyEvent(Blueprint.GetFName(), Event->GetFunctionName()) && !HasLinkedExec(*Event)))
+                const FName Name = Event->GetFunctionName();
+                const bool bPhase35Candidate = bPhase35 &&
+                    ((Blueprint.GetFName() == TEXT("BP_MonsterBase") && Name == TEXT("StopMovement")) ||
+                     (Blueprint.GetFName() == TEXT("BP_Character") && Name == TEXT("shootBullet")));
+                if (bPhase35Candidate || bAuditRemaining || (IsLegacyEvent(Blueprint.GetFName(), Event->GetFunctionName()) && !HasLinkedExec(*Event)))
                     Eligible.Add(Event->GetFunctionName(), Node);
                 else
                     Pending.Add(Node);
@@ -183,7 +197,7 @@ bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetReg
                 Other->GetAllGraphs(Graphs);
                 for (const auto* OtherGraph : Graphs)
                     if (OtherGraph != &Graph)
-                        for (const UEdGraphNode* Node : OtherGraph->Nodes) QueueReferences(*Node, Eligible, Pending);
+                        for (const UEdGraphNode* Node : OtherGraph->Nodes) QueueReferences(*Node, Eligible, Pending, bPhase35);
                 if (const auto* Widget = Cast<UWidgetBlueprint>(Other))
                     for (const auto& Binding : Widget->Bindings)
                         if (auto* const* Node = Eligible.Find(Binding.FunctionName)) Pending.Add(*Node);
@@ -197,7 +211,7 @@ bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetReg
         auto* Node = Pending.Pop();
         if (Keep.Contains(Node)) continue;
         Keep.Add(Node);
-        QueueReferences(*Node, Eligible, Pending);
+        QueueReferences(*Node, Eligible, Pending, bPhase35);
         for (const auto* Pin : Node->Pins)
             for (const auto* Linked : Pin->LinkedTo)
                 Pending.Add(Linked->GetOwningNode());
@@ -244,15 +258,18 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     const bool bAI = FParse::Param(*Params, TEXT("Phase27"));
     const bool bUI = FParse::Param(*Params, TEXT("Phase28"));
     const bool bWorld = FParse::Param(*Params, TEXT("Phase29"));
+    const bool bPhase35 = FParse::Param(*Params, TEXT("Phase35"));
     const bool bRemaining = FParse::Param(*Params, TEXT("Phase30"));
     const bool bVerifyWorldLayout = bWorld && FParse::Param(*Params, TEXT("VerifyWorldLayout"));
-    if (static_cast<int32>(bAnimation) + bAI + bUI + bWorld + bRemaining > 1) return 11;
+    if (static_cast<int32>(bAnimation) + bAI + bUI + bWorld + bRemaining + bPhase35 > 1) return 11;
     if (bWorld)
     {
         const FString GameMapFilename = FPackageName::LongPackageNameToFilename(
             TEXT("/Game/Maps/GameMap"), FPackageName::GetMapPackageExtension());
         if (!FEditorFileUtils::LoadMap(FPaths::ConvertRelativePathToFull(GameMapFilename), false, false)) return 22;
     }
+    const TSet<FString> Phase35Scope{TEXT("/Game/Blueprints/Monsters/BP_MonsterBase"),
+        TEXT("/Game/Blueprints/Player/BP_Character")};
     const TSet<FString> RemainingScope{
         TEXT("/Game/Blueprints/Drone/BP_Drone"),
         TEXT("/Game/Blueprints/Monsters/BP_MonsterBase"),
@@ -305,7 +322,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         TEXT("/Game/Blueprints/Wave/BP_WaveManager"),
         TEXT("/Game/Blueprints/weapons/BP_BaseWeapon"),
         TEXT("/Game/Blueprints/weapons/Grenade/BP_Grenade")};
-    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : bUI ? UIScope : bWorld ? WorldScope : bRemaining ? RemainingScope : GameplayScope;
+    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : bUI ? UIScope : bWorld ? WorldScope : bRemaining ? RemainingScope : bPhase35 ? Phase35Scope : GameplayScope;
     for (const FString& Package : Seed)
     {
         if (!Scope.Contains(Package)) continue;
@@ -326,7 +343,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
                     ++Reviewed;
                     if (bVerifyWorldLayout)
                         Edits.Add(FEdit{Blueprint, Asset, Graph, {}});
-                    else if (!BuildEdit(*Asset, *Blueprint, *Graph, Registry, Edits, bRemaining)) return 3;
+                    else if (!BuildEdit(*Asset, *Blueprint, *Graph, Registry, Edits, bRemaining, bPhase35)) return 3;
                 }
         }
     }
@@ -353,12 +370,13 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     }
     const TCHAR* PlanFilename = bAnimation ? TEXT("phase26_plan.tsv") : bAI ? TEXT("phase27_plan.tsv") :
         bUI ? TEXT("phase28_plan.tsv") : bWorld ? TEXT("phase29_plan.tsv") :
-        bRemaining ? TEXT("phase30_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
+        bRemaining ? TEXT("phase30_plan.tsv") : bPhase35 ? TEXT("phase35_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
     const FString PlanPath = FPaths::ProjectSavedDir() / PlanFilename;
     if (bAnimation && (Edits.Num() != 8 || Total != 208)) return 10;
     if (bAI && (Edits.Num() != 14 || Total != 303)) return 12;
     if (bUI && (Edits.Num() != 13 || Total != 344)) return 13;
     if (bWorld && (Edits.Num() != 10 || Total != 85)) return 17;
+    if (bPhase35 && (Edits.Num() != 2 || Total != 5)) return 23;
     const bool bSave = Params.Contains(TEXT("SaveEventGraphBatch"));
     const FString LayoutPath = FPaths::ProjectSavedDir() / (bRemaining ? TEXT("phase30_widget_layout.tsv") : TEXT("phase28_widget_layout.tsv"));
     const FString LayoutBefore = (bUI || bRemaining) ? WidgetLayout(Edits) : FString();
