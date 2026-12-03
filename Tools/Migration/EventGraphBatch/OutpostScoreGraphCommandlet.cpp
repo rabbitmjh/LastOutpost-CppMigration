@@ -1,6 +1,9 @@
 #include "OutpostScoreGraphCommandlet.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/PanelSlot.h"
+#include "Components/PanelWidget.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
@@ -43,6 +46,41 @@ struct FEdit
     UEdGraph* Graph;
     TArray<UEdGraphNode*> Removed;
 };
+
+FString WidgetLayout(const TArray<FEdit>& Edits)
+{
+    FString Layout;
+    for (const FEdit& Edit : Edits)
+    {
+        const auto* Blueprint = Cast<UWidgetBlueprint>(Edit.Blueprint);
+        if (!Blueprint || !Blueprint->WidgetTree) continue;
+        Layout += Edit.Asset->GetOutermost()->GetName() + TEXT("\n");
+        TArray<UWidget*> Widgets;
+        Blueprint->WidgetTree->GetAllWidgets(Widgets);
+        for (const UWidget* Widget : Widgets)
+        {
+            Layout += Widget->GetName() + TEXT("\t") + Widget->GetClass()->GetPathName();
+            if (const UPanelWidget* Parent = Widget->GetParent())
+                Layout += TEXT("\t") + Parent->GetName() + TEXT("\t") + LexToString(Parent->GetChildIndex(Widget));
+            if (const UPanelSlot* Slot = Widget->Slot)
+            {
+                Layout += TEXT("\t") + Slot->GetClass()->GetPathName();
+                for (TFieldIterator<FProperty> Property(Slot->GetClass()); Property; ++Property)
+                    if (Property->HasAnyPropertyFlags(CPF_Edit))
+                    {
+                        FString Value;
+                        Property->ExportText_InContainer(0, Value, Slot, nullptr, nullptr, PPF_None);
+                        Layout += TEXT("\t") + Property->GetName() + TEXT("=") + Value;
+                    }
+            }
+            Layout += TEXT("\n");
+        }
+        for (const auto& Binding : Blueprint->Bindings)
+            Layout += Binding.ObjectName + TEXT(".") + Binding.PropertyName.ToString() +
+                TEXT("=") + Binding.FunctionName.ToString() + TEXT("\n");
+    }
+    return Layout;
+}
 
 UBlueprint* BlueprintFor(UObject* Asset)
 {
@@ -166,7 +204,22 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         TEXT("/Game/Weapons/Pistol/Animations/ABP_Weap_Pistol"),
         TEXT("/Game/Weapons/Shotgun/Animations/ABP_Weap_Shotgun")};
     const bool bAI = FParse::Param(*Params, TEXT("Phase27"));
-    if (bAnimation && bAI) return 11;
+    const bool bUI = FParse::Param(*Params, TEXT("Phase28"));
+    if (static_cast<int32>(bAnimation) + bAI + bUI > 1) return 11;
+    const TSet<FString> UIScope{
+        TEXT("/Game/Blueprints/UI/LostEndMap/WBP_LostEndMap"),
+        TEXT("/Game/Blueprints/UI/Popup/WBP_HowToPopup"),
+        TEXT("/Game/Blueprints/UI/StartMap/WBP_StartHowTo"),
+        TEXT("/Game/Blueprints/UI/StartMap/WBP_StartMap"),
+        TEXT("/Game/Blueprints/UI/WBP_Cursor"),
+        TEXT("/Game/Blueprints/UI/WBP_HPBar"),
+        TEXT("/Game/Blueprints/UI/WBP_UI"),
+        TEXT("/Game/Blueprints/UI/WinEndMap/WBP_WinEndMap"),
+        TEXT("/Game/Framework/GM_MyGameMode"),
+        TEXT("/Game/Framework/GM_UIOnly"),
+        TEXT("/Game/Framework/PC_MyController"),
+        TEXT("/Game/Inputs/Touch/UI_Thumbstick"),
+        TEXT("/Game/Inputs/Touch/UI_TouchSimple")};
     const TSet<FString> AIScope{
         TEXT("/Game/Blueprints/Drone/AIC_Drone"),
         TEXT("/Game/Blueprints/Drone/BP_Drone"),
@@ -187,7 +240,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         TEXT("/Game/Blueprints/Wave/BP_WaveManager"),
         TEXT("/Game/Blueprints/weapons/BP_BaseWeapon"),
         TEXT("/Game/Blueprints/weapons/Grenade/BP_Grenade")};
-    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : GameplayScope;
+    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : bUI ? UIScope : GameplayScope;
     for (const FString& Package : Seed)
     {
         if (!Scope.Contains(Package)) continue;
@@ -222,15 +275,21 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         Plan += FString::Printf(TEXT("%s\t%s\t%d\t%d\n"), *Edit.Asset->GetOutermost()->GetName(),
             Edit.Asset->IsA<UWorld>() ? TEXT("umap") : TEXT("uasset"), Before, Before - Edit.Removed.Num());
     }
-    const TCHAR* PlanFilename = bAnimation ? TEXT("phase26_plan.tsv") : bAI ? TEXT("phase27_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
+    const TCHAR* PlanFilename = bAnimation ? TEXT("phase26_plan.tsv") : bAI ? TEXT("phase27_plan.tsv") :
+        bUI ? TEXT("phase28_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
     const FString PlanPath = FPaths::ProjectSavedDir() / PlanFilename;
     if (bAnimation && (Edits.Num() != 8 || Total != 208)) return 10;
     if (bAI && (Edits.Num() != 14 || Total != 303)) return 12;
+    if (bUI && (Edits.Num() != 13 || Total != 344)) return 13;
     const bool bSave = Params.Contains(TEXT("SaveEventGraphBatch"));
+    const FString LayoutPath = FPaths::ProjectSavedDir() / TEXT("phase28_widget_layout.tsv");
+    const FString LayoutBefore = bUI ? WidgetLayout(Edits) : FString();
     if (bSave)
     {
         FString DryPlan;
         if (!FFileHelper::LoadFileToString(DryPlan, *PlanPath) || DryPlan != Plan) return 4;
+        FString DryLayout;
+        if (bUI && (!FFileHelper::LoadFileToString(DryLayout, *LayoutPath) || DryLayout != LayoutBefore)) return 14;
     }
 
     for (auto& Edit : Edits)
@@ -245,12 +304,17 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
             return 5;
         }
     }
+    if (bUI && (LayoutBefore.IsEmpty() || LayoutBefore != WidgetLayout(Edits))) return 15;
     if (bSave)
     {
         for (auto& Edit : Edits)
             if (!Save(*Edit.Asset)) return 6;
     }
-    else if (!FFileHelper::SaveStringToFile(Plan, *PlanPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 7;
+    else
+    {
+        if (bUI && !FFileHelper::SaveStringToFile(LayoutBefore, *LayoutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 16;
+        if (!FFileHelper::SaveStringToFile(Plan, *PlanPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 7;
+    }
     UE_LOG(LogTemp, Display, TEXT("BatchGraph done: %d reviewed, %d changed, %d nodes removed"), Reviewed, Edits.Num(), Total);
     return 0;
 }

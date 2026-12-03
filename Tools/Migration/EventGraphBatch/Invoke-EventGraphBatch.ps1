@@ -1,12 +1,12 @@
-param([switch] $Phase26, [switch] $Phase27)
+param([switch] $Phase26, [switch] $Phase27, [switch] $Phase28)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $saved = Join-Path $root 'Saved'
 $project = (Get-ChildItem -LiteralPath $root -Filter '*.uproject' -File).FullName
 $dryLog = Join-Path $saved 'Logs/BlueprintAudit.log'
 if (!(Select-String -LiteralPath $dryLog -SimpleMatch 'BatchGraph done:' -Quiet)) { throw 'Batch dry run required.' }
-$planName = if ($Phase26) { 'phase26_plan.tsv' } elseif ($Phase27) { 'phase27_plan.tsv' } else { 'eventgraph_batch_plan.tsv' }
-$beforeName = if ($Phase26) { 'phase26_before.tsv' } elseif ($Phase27) { 'phase27_before.tsv' } else { 'eventgraph_batch_before.tsv' }
+$planName = if ($Phase26) { 'phase26_plan.tsv' } elseif ($Phase27) { 'phase27_plan.tsv' } elseif ($Phase28) { 'phase28_plan.tsv' } else { 'eventgraph_batch_plan.tsv' }
+$beforeName = if ($Phase26) { 'phase26_before.tsv' } elseif ($Phase27) { 'phase27_before.tsv' } elseif ($Phase28) { 'phase28_before.tsv' } else { 'eventgraph_batch_before.tsv' }
 $plan = @(Import-Csv -LiteralPath (Join-Path $saved $planName) -Delimiter "`t" -Header Package,Extension,Before,After)
 $scope = @('/Game/Blueprints/AirStrike/BP_AirStrike','/Game/Blueprints/Wave/BP_WaveManager',
     '/Game/Blueprints/weapons/BP_BaseWeapon','/Game/Blueprints/weapons/Grenade/BP_Grenade')
@@ -19,13 +19,16 @@ if ($Phase26) {
         throw 'Phase 26 must remove exactly the 208 audited Animation Blueprint EventGraph nodes.'
     }
 }
-if ($Phase27) {
+if ($Phase27 -or $Phase28) {
+    $packagePattern = if ($Phase27) { '^/Game/Blueprints/(Monsters/|Drone/|ObjectPool/BP_MonsterPool$)' }
+        else { '^/Game/(Blueprints/UI/|Framework/|Inputs/Touch/)' }
+    $expectedAssets = if ($Phase27) { 14 } else { 13 }
     $scope = (Import-Csv -LiteralPath (Join-Path $root 'Docs/Migration/EventGraphBatchDryRun.csv')) |
-        Where-Object { $_.Result -eq 'SaveDeferred' -and $_.Asset -match '^/Game/Blueprints/(Monsters/|Drone/|ObjectPool/BP_MonsterPool$)' }
+        Where-Object { $_.Result -eq 'SaveDeferred' -and $_.Asset -match $packagePattern }
     $expected = $scope | ForEach-Object { "$($_.Asset)|$($_.Before)|$($_.After)" }
     $actual = $plan | ForEach-Object { "$($_.Package)|$($_.Before)|$($_.After)" }
-    if (@($scope).Count -ne 14 -or (Compare-Object $expected $actual)) {
-        throw 'Phase 27 must match the audited AI EventGraph changes.'
+    if (@($scope).Count -ne $expectedAssets -or (Compare-Object $expected $actual)) {
+        throw 'The plan must match the audited EventGraph changes for the selected phase.'
     }
     $scope = @($scope.Asset)
 }
@@ -50,6 +53,7 @@ $log = Join-Path $saved 'Logs/EventGraphBatchSave.log'
 $options = '"{0}" -run=OutpostScoreGraph -SaveEventGraphBatch -unattended -NullRHI -NoSound -EnablePlugins=AudioModulation -abslog="{1}"' -f $project,$log
 if ($Phase26) { $options += " -Phase26" }
 if ($Phase27) { $options += " -Phase27" }
+if ($Phase28) { $options += " -Phase28" }
 $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
 $x = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
 if (!$x.WaitForExit(210000)) { Stop-Process -Id $x.Id; throw "Batch timed out. See $log" }
