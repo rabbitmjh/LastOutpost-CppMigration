@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32, 33, 37, 38, 39)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33, 37, 38, 39, 40)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path

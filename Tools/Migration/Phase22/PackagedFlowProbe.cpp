@@ -17,6 +17,7 @@
 #include "HAL/PlatformTime.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
+#include "Input/Events.h"
 #include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
@@ -28,6 +29,7 @@
 #include "OutpostPlayerCharacter.h"
 #include "OutpostSupportActors.h"
 #include "OutpostWaveManager.h"
+#include "Widgets/SWidget.h"
 
 class FOutpostFlowProbeModule : public FDefaultGameModuleImpl
 {
@@ -40,13 +42,19 @@ public:
             bVerifyMouse = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyMouse"));
             bVerifyAim = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyAim"));
             bVerifyGrenade = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyGrenade"));
-            TickHook = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FOutpostFlowProbeModule::Tick);
+            bVerifyPause = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyPause"));
+            auto& TickDelegate = bVerifyPause ? FWorldDelegates::OnWorldTickStart : FWorldDelegates::OnWorldPostActorTick;
+            TickHook = TickDelegate.AddRaw(this, &FOutpostFlowProbeModule::Tick);
         }
     }
 
     virtual void ShutdownModule() override
     {
-        if (TickHook.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(TickHook);
+        if (TickHook.IsValid())
+        {
+            auto& TickDelegate = bVerifyPause ? FWorldDelegates::OnWorldTickStart : FWorldDelegates::OnWorldPostActorTick;
+            TickDelegate.Remove(TickHook);
+        }
     }
 
 private:
@@ -77,6 +85,11 @@ private:
     double GrenadeFirstVZ = 0;
     bool bGrenadeDescended = false;
     TWeakObjectPtr<AOutpostGrenade> TestGrenade;
+    bool bVerifyPause = false;
+    enum class EPauseStep { Start, Open, Freeze, EscapeResume, ResumeButton, MainMenuButton, Arrived };
+    EPauseStep PauseStep = EPauseStep::Start;
+    double PausedAt = 0;
+    double PausedWorldTime = 0;
 
     void Record(const FString& Line)
     {
@@ -252,6 +265,88 @@ private:
         }
     }
 
+    static void PressEscape(APlayerController& PC)
+    {
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Pressed, 1.0f, 1));
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Escape, IE_Released, 0.0f, 1));
+    }
+
+    void VerifyPause(UWorld& World, APlayerController& PC, FName Map)
+    {
+        if (Map == TEXT("StartMap"))
+        {
+            if (!PC.bShowMouseCursor || !FindWidget(World, TEXT("WBP_StartMap_C"))) return;
+            if (PauseStep == EPauseStep::Start && Click(World, TEXT("WBP_StartMap_C"), TEXT("StartButton"), EStep::Waves))
+                PauseStep = EPauseStep::Open;
+            if (PauseStep == EPauseStep::Arrived)
+            {
+                Record(TEXT("Main Menu button opened StartMap with a cursor and no pause menu"));
+                Finish(!PC.IsPaused() && !FindWidget(World, TEXT("OutpostPauseMenu")));
+            }
+            return;
+        }
+        if (Map != TEXT("GameMap") || !PC.GetPawn()) return;
+        auto* Menu = FindWidget(World, TEXT("OutpostPauseMenu"));
+        switch (PauseStep)
+        {
+        case EPauseStep::Open:
+            if (World.GetTimeSeconds() < 1.0f) return;
+            PressEscape(PC);
+            PauseStep = EPauseStep::Freeze;
+            break;
+        case EPauseStep::Freeze:
+            if (!Menu || !PC.IsPaused() || !PC.bShowMouseCursor) return;
+            if (PausedAt == 0)
+            {
+                PausedAt = FPlatformTime::Seconds();
+                PausedWorldTime = World.GetTimeSeconds();
+            }
+            if (FPlatformTime::Seconds() - PausedAt < 0.3) return;
+            if (World.GetTimeSeconds() != PausedWorldTime)
+            {
+                Record(TEXT("World time advanced during pause"));
+                Finish(false);
+                return;
+            }
+            Record(TEXT("Esc showed the pause menu, enabled the cursor and froze world time"));
+            Menu->TakeWidget()->OnPreviewKeyDown(FGeometry(),
+                FKeyEvent(EKeys::Escape, FModifierKeysState(), 0u, false, 0, 0));
+            PauseStep = EPauseStep::EscapeResume;
+            break;
+        case EPauseStep::EscapeResume:
+            if (Menu || PC.IsPaused() || PC.bShowMouseCursor || World.GetTimeSeconds() <= PausedWorldTime) return;
+            Record(TEXT("Esc closed the menu and restored game input"));
+            PressEscape(PC);
+            PauseStep = EPauseStep::ResumeButton;
+            break;
+        case EPauseStep::ResumeButton:
+            if (!Menu || !PC.IsPaused()) return;
+            if (auto* Button = Cast<UButton>(Menu->GetWidgetFromName(TEXT("ResumeButton"))))
+            {
+                Button->OnClicked.Broadcast();
+                if (PC.IsPaused() || PC.bShowMouseCursor)
+                {
+                    Finish(false);
+                    return;
+                }
+                Record(TEXT("Resume button unpaused the game"));
+                PressEscape(PC);
+                PauseStep = EPauseStep::MainMenuButton;
+            }
+            break;
+        case EPauseStep::MainMenuButton:
+            if (!Menu || !PC.IsPaused()) return;
+            if (auto* Button = Cast<UButton>(Menu->GetWidgetFromName(TEXT("MainMenuButton"))))
+            {
+                PauseStep = EPauseStep::Arrived;
+                Button->OnClicked.Broadcast();
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
     void Tick(UWorld* World, ELevelTick, float)
     {
         if (!World || !World->IsGameWorld() || Step == EStep::Done) return;
@@ -265,6 +360,11 @@ private:
         auto* PC = UGameplayStatics::GetPlayerController(World, 0);
         if (!PC) return;
         const FName Map(*World->GetMapName());
+        if (bVerifyPause)
+        {
+            VerifyPause(*World, *PC, Map);
+            return;
+        }
         if (bVerifyGrenade)
         {
             if (Map == TEXT("StartMap") && Step == EStep::FirstMenu &&

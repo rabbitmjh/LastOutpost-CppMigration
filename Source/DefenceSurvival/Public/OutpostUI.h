@@ -10,6 +10,7 @@ class UInputMappingContext;
 class UMaterialParameterCollection;
 class UTextBlock;
 class UTexture2D;
+class UOutpostPauseMenu;
 
 UCLASS()
 class DEFENCESURVIVAL_API AOutpostPlayerController : public APlayerController
@@ -33,9 +34,35 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+    virtual void SetupInputComponent() override;
 
 private:
+    friend class UOutpostPauseMenu;
+    void OpenPauseMenu();
+    void ResumeFromPauseMenu();
+    void ReturnToMainMenu();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UOutpostPauseMenu> PauseMenu;
+    bool bCursorBeforePause = false;
     bool bGameplayUIInitialized = false;
+};
+
+UCLASS()
+class DEFENCESURVIVAL_API UOutpostPauseMenu : public UUserWidget
+{
+    GENERATED_BODY()
+
+protected:
+    virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
+
+private:
+    UFUNCTION()
+    void Resume();
+
+    UFUNCTION()
+    void MainMenu();
 };
 
 UCLASS()

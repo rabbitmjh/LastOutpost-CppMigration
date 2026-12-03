@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32, 33, 37, 38, 39)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33, 37, 38, 39, 40)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -51,6 +51,17 @@ try {
         Get-Content -LiteralPath $grenadeReport
         if ($process.ExitCode -or (Get-Content -LiteralPath $grenadeReport -Tail 1) -ne 'PASS') {
             throw "Shipping grenade probe failed ($($process.ExitCode))."
+        }
+    }
+    if ($Phase -ge 40) {
+        $pauseReport = Join-Path $saved "phase${Phase}_packaged_pause.txt"
+        if (Test-Path -LiteralPath $pauseReport) { Clear-Content -LiteralPath $pauseReport }
+        $pauseArguments = '-NullRHI -unattended -NoSplash -NoSound -UserDir="{0}" -OutpostFlowReport="{1}" -OutpostVerifyPause' -f $userDir,$pauseReport
+        $process = Start-Process -FilePath $probe -WorkingDirectory (Split-Path -Parent $probe) -ArgumentList $pauseArguments -WindowStyle Hidden -PassThru
+        if (!$process.WaitForExit(125000)) { Stop-Process -Id $process.Id; throw 'Shipping pause probe timed out.' }
+        Get-Content -LiteralPath $pauseReport
+        if ($process.ExitCode -or (Get-Content -LiteralPath $pauseReport -Tail 1) -ne 'PASS') {
+            throw "Shipping pause probe failed ($($process.ExitCode))."
         }
     }
 }
