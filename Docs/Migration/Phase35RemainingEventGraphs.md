@@ -32,4 +32,6 @@
 
 그래프 비교에는 Saved/phase35_before.tsv와 Saved/phase35_plan.tsv가 필요하다.
 
-[에셋별 결과](Phase35Results.csv) · [커밋 전 토큰 기록](Phase35TokenUsage.csv)
+[에셋별 결과](Phase35Results.csv) · [저장된 승인 검토 토큰 기록](Phase35TokenUsage.csv)
+
+35단계의 본 작업 응답별 토큰 기록은 집계 시점의 로컬 로그에서 확인할 수 없었다. CSV는 확인된 승인 검토 기록이다.
