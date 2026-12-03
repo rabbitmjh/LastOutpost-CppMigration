@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -26,7 +26,7 @@ $packages = @(Import-Csv -LiteralPath $manifest | ForEach-Object {
 foreach ($map in $maps) {
     if ("/Game/Maps/$map" -notin $packages) { throw "Shipping container is missing $map" }
 }
-if ($Phase -eq 32) {
+if ($Phase -ge 32) {
     $requiredPackages = @(
         '/Game/Inputs/IMC_MouseLook'
         '/Game/Inputs/Actions/IA_MouseLook'
@@ -36,6 +36,9 @@ if ($Phase -eq 32) {
     foreach ($required in $requiredPackages) {
         if ($required -notin $packages) { throw "Shipping container is missing $required" }
     }
+}
+if ($Phase -eq 33 -and '/Game/Blueprints/weapons/Grenade/BP_Grenade' -notin $packages) {
+    throw 'Shipping container is missing BP_Grenade.'
 }
 $packages | Set-Content -LiteralPath (Join-Path $root "Saved/phase${Phase}_cooked.txt") -Encoding utf8NoBOM
 

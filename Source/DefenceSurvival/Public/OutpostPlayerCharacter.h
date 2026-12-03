@@ -88,6 +88,9 @@ public:
     UPROPERTY(EditDefaultsOnly, Category = "Support")
     TObjectPtr<class UMaterialInterface> GrenadePreviewMaterial;
 
+    UPROPERTY(EditDefaultsOnly, Category = "Support", meta = (ClampMin = "0.0", ClampMax = "45.0"))
+    float GrenadeLaunchPitchOffset = 15.0f;
+
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void InitializeNativeHelpPopup();
 
@@ -153,6 +156,9 @@ private:
     TWeakObjectPtr<AOutpostWeapon> PendingWeapon;
     void FinishNativeGrenadeMontage(class UAnimMontage* Montage, bool bInterrupted);
     void DestroyNativeGrenadePreview();
+    void GetNativeGrenadeLaunch(const class UCameraComponent& Camera, FVector& Origin, FVector& Velocity) const;
+    FVector GrenadeLaunchOffset = FVector::ZeroVector;
+    FVector GrenadeLaunchVelocity = FVector::ZeroVector;
     bool bNativeGrenadeReleased = false;
 
     void Move(const FInputActionValue& Value);

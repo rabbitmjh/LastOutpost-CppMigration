@@ -3,8 +3,11 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
+#include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -20,10 +23,15 @@ int32 Stock(const UObject* Actor, FName Name)
     return Read<FIntProperty>(Actor, Name, 0);
 }
 
-FVector GrenadeStart(const UCameraComponent& Camera)
-{
-    return Camera.GetComponentLocation() + Camera.GetForwardVector() * 100.0 - FVector(0, 0, 10);
 }
+
+void AOutpostPlayerCharacter::GetNativeGrenadeLaunch(const UCameraComponent& Camera, FVector& Origin, FVector& Velocity) const
+{
+    const FRotator Aim = GetControlRotation().GetNormalized();
+    const double Pitch = FMath::Clamp(Aim.Pitch + GrenadeLaunchPitchOffset, -89.0, 89.0);
+    const FRotator Launch(Pitch, Aim.Yaw, 0.0);
+    Origin = Camera.GetComponentLocation() + Aim.Vector() * 100.0 - FVector(0, 0, 10);
+    Velocity = Launch.Vector() * Number(this, TEXT("GrenadeThrowSpeed"));
 }
 
 void AOutpostPlayerCharacter::AimNativeGrenade()
@@ -46,12 +54,35 @@ void AOutpostPlayerCharacter::UpdateNativeGrenadePreview()
     auto* Preview = Object<UDecalComponent>(this, TEXT("GrenadePreviewDecalRef"));
     if (!Camera || !IsValid(Preview)) return;
 
-    const FVector Velocity = Camera->GetForwardVector() * Number(this, TEXT("GrenadeThrowSpeed"));
+    FVector Origin, Velocity;
+    GetNativeGrenadeLaunch(*Camera, Origin, Velocity);
     WriteStructure(this, TEXT("PredictedGrenadeVelocity"), Velocity);
-    FPredictProjectilePathParams Params(10, GrenadeStart(*Camera), Velocity, 2.5, ECC_Visibility, this);
-    Params.SimFrequency = 20;
+    const TSubclassOf<AActor> GrenadeClass = Object<UClass>(this, TEXT("GrenadeClass"));
+    const auto* Motion = AActor::GetActorClassDefaultComponent<UProjectileMovementComponent>(GrenadeClass);
+    const auto* Sphere = AActor::GetActorClassDefaultComponent<USphereComponent>(GrenadeClass);
+    const float Radius = Sphere ? Sphere->GetScaledSphereRadius() : 10.0f;
+    const float Fuse = GrenadeClass ? Number(GrenadeClass->GetDefaultObject(), TEXT("FuseTime"), 2.5) : 2.5;
+    FPredictProjectilePathParams Params(Radius, Origin, Velocity, Fuse, ECC_Visibility, this);
+    Params.OverrideGravityZ = GetWorld()->GetGravityZ() * (Motion ? Motion->ProjectileGravityScale : 1.0f);
+    Params.SimFrequency = 30;
+    Params.bTraceWithCollision = !Sphere;
     FPredictProjectilePathResult Path;
-    const bool bImpact = UGameplayStatics::PredictProjectilePath(this, Params, Path);
+    bool bImpact = UGameplayStatics::PredictProjectilePath(this, Params, Path);
+    if (Sphere)
+    {
+        const FCollisionQueryParams Query(SCENE_QUERY_STAT(OutpostGrenadePreview), false, this);
+        const FCollisionResponseParams Responses(Sphere->GetCollisionResponseToChannels());
+        const FCollisionShape Shape = FCollisionShape::MakeSphere(Radius);
+        for (int32 Index = 1; Index < Path.PathData.Num(); ++Index)
+        {
+            if (GetWorld()->SweepSingleByChannel(Path.HitResult, Path.PathData[Index - 1].Location,
+                Path.PathData[Index].Location, FQuat::Identity, Sphere->GetCollisionObjectType(), Shape, Query, Responses))
+            {
+                bImpact = true;
+                break;
+            }
+        }
+    }
     if (bImpact)
     {
         const auto& Hit = Path.HitResult;
@@ -74,9 +105,14 @@ void AOutpostPlayerCharacter::ThrowNativeGrenade()
     auto* Camera = Object<UCameraComponent>(this, TEXT("FPS_Camera"));
     auto* Anim = GetMesh()->GetAnimInstance();
     auto* Montage = Object<UAnimMontage>(this, TEXT("Grenade Montage"));
-    if (!Camera || !Anim || !Montage || Anim->Montage_Play(Montage) <= 0) return;
+    if (!Camera || !Anim || !Montage) return;
 
-    WriteStructure(this, TEXT("ConfirmedGrenadeRotation"), Camera->GetComponentRotation());
+    FVector Origin, Velocity;
+    GetNativeGrenadeLaunch(*Camera, Origin, Velocity);
+    if (Anim->Montage_Play(Montage) <= 0) return;
+    GrenadeLaunchOffset = Origin - GetActorLocation();
+    GrenadeLaunchVelocity = Velocity;
+    WriteStructure(this, TEXT("ConfirmedGrenadeRotation"), Velocity.Rotation());
     bNativeGrenadeReleased = false;
     Write<FBoolProperty>(this, TEXT("bThrowingGrenade"), true);
     Write<FBoolProperty>(this, TEXT("bGrenadeAiming"), false);
@@ -98,20 +134,25 @@ void AOutpostPlayerCharacter::SpawnNativeGrenade()
 {
     const int32 Count = Stock(this, TEXT("GrenadeCount"));
     if (!Flag(this, TEXT("bThrowingGrenade")) || bNativeGrenadeReleased || Count <= 0) return;
-    auto* Camera = Object<UCameraComponent>(this, TEXT("FPS_Camera"));
     auto* Class = Object<UClass>(this, TEXT("GrenadeClass"));
-    if (!Camera || !Class) return;
+    if (!Class) return;
     FActorSpawnParameters Params;
     Params.Owner = this;
     Params.Instigator = this;
     Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-    const auto* Rotation = Structure<FRotator>(this, TEXT("ConfirmedGrenadeRotation"));
-    auto* Grenade = GetWorld()->SpawnActor<AActor>(Class, GrenadeStart(*Camera), Rotation ? *Rotation : Camera->GetComponentRotation(), Params);
+    auto* Grenade = GetWorld()->SpawnActor<AActor>(
+        Class, GetActorLocation() + GrenadeLaunchOffset, GrenadeLaunchVelocity.Rotation(), Params);
     if (!Grenade) return;
 
     bNativeGrenadeReleased = true;
     if (auto* Move = Grenade->FindComponentByClass<UProjectileMovementComponent>())
-        Move->SetVelocityInLocalSpace(FVector(Number(this, TEXT("GrenadeThrowSpeed")), 0, 0));
+    {
+        if (auto* Collision = Cast<UPrimitiveComponent>(Move->UpdatedComponent))
+            Collision->IgnoreActorWhenMoving(this, true);
+        Move->MaxSpeed = 0.0f;
+        Move->Velocity = GrenadeLaunchVelocity;
+        Move->UpdateComponentVelocity();
+    }
     if (auto* InHand = Object<USceneComponent>(this, TEXT("GrenadeInHand"))) InHand->SetVisibility(false);
     Write<FIntProperty>(this, TEXT("GrenadeCount"), Count - 1);
 }

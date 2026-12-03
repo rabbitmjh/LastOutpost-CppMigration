@@ -9,10 +9,13 @@
 #include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "InputAction.h"
+#include "InputActionValue.h"
 #include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,6 +24,8 @@
 #include "Misc/Parse.h"
 #include "OutpostBlueprintInterop.h"
 #include "OutpostMonster.h"
+#include "OutpostPlayerCharacter.h"
+#include "OutpostSupportActors.h"
 #include "OutpostWaveManager.h"
 
 class FOutpostFlowProbeModule : public FDefaultGameModuleImpl
@@ -32,6 +37,7 @@ public:
         {
             StartTime = FPlatformTime::Seconds();
             bVerifyMouse = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyMouse"));
+            bVerifyGrenade = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyGrenade"));
             TickHook = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FOutpostFlowProbeModule::Tick);
         }
     }
@@ -55,6 +61,16 @@ private:
     FRotator InitialLook;
     double MouseCheckStarted = 0;
     double MouseSentAt = 0;
+    enum class EGrenadeStep { Select, Aim, Release, Flight };
+    EGrenadeStep GrenadeStep = EGrenadeStep::Select;
+    bool bVerifyGrenade = false;
+    int32 GrenadeStock = 0;
+    float GrenadeBorn = 0;
+    double GrenadeStartZ = 0;
+    double GrenadeRise = 0;
+    double GrenadeFirstVZ = 0;
+    bool bGrenadeDescended = false;
+    TWeakObjectPtr<AOutpostGrenade> TestGrenade;
 
     void Record(const FString& Line)
     {
@@ -131,6 +147,64 @@ private:
         return false;
     }
 
+    void VerifyGrenade(UWorld& World, APlayerController& PC)
+    {
+        auto* Player = Cast<AOutpostPlayerCharacter>(PC.GetPawn());
+        auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC.GetLocalPlayer());
+        if (!Player || !Input || World.GetTimeSeconds() < 2.0f) return;
+        using namespace OutpostBlueprint;
+        if (GrenadeStep == EGrenadeStep::Select)
+        {
+            static const auto* Select = LoadObject<UInputAction>(nullptr, TEXT("/Game/Inputs/Actions/IA_SelectGrenade.IA_SelectGrenade"));
+            if (!Select) { Finish(false); return; }
+            Player->SetCanBeDamaged(false);
+            Player->GetCharacterMovement()->DisableMovement();
+            Player->AddActorWorldOffset(FVector(0, 0, 350));
+            PC.SetControlRotation(FRotator(0, PC.GetControlRotation().Yaw, 0));
+            GrenadeStock = Read<FIntProperty>(Player, TEXT("GrenadeCount"), 0);
+            Input->InjectInputForAction(Select, FInputActionValue(true), {}, {});
+            GrenadeStep = EGrenadeStep::Aim;
+        }
+        else if (GrenadeStep == EGrenadeStep::Aim)
+        {
+            const auto* Velocity = Structure<FVector>(Player, TEXT("PredictedGrenadeVelocity"));
+            if (!Flag(Player, TEXT("bGrenadeAiming")) || !Velocity || Velocity->Z < 200) return;
+            static const auto* Shoot = LoadObject<UInputAction>(nullptr, TEXT("/Game/Inputs/Actions/IA_ShootBullet.IA_ShootBullet"));
+            if (!Shoot) { Finish(false); return; }
+            Input->InjectInputForAction(Shoot, FInputActionValue(true), {}, {});
+            GrenadeStep = EGrenadeStep::Release;
+        }
+        else if (GrenadeStep == EGrenadeStep::Release)
+        {
+            for (TActorIterator<AOutpostGrenade> It(&World); It; ++It)
+            {
+                auto* Movement = It->FindComponentByClass<UProjectileMovementComponent>();
+                if (!Movement) { Finish(false); return; }
+                TestGrenade = *It;
+                GrenadeStartZ = It->GetActorLocation().Z;
+                GrenadeBorn = World.GetTimeSeconds();
+                GrenadeFirstVZ = Movement->Velocity.Z;
+                GrenadeStep = EGrenadeStep::Flight;
+                break;
+            }
+        }
+        else if (auto* Grenade = TestGrenade.Get())
+        {
+            auto* Movement = Grenade->FindComponentByClass<UProjectileMovementComponent>();
+            GrenadeRise = FMath::Max(GrenadeRise, Grenade->GetActorLocation().Z - GrenadeStartZ);
+            bGrenadeDescended |= Movement && Movement->Velocity.Z < -50.0;
+        }
+        else
+        {
+            const float FlightTime = World.GetTimeSeconds() - GrenadeBorn;
+            const int32 StockUsed = GrenadeStock - Read<FIntProperty>(Player, TEXT("GrenadeCount"), 0);
+            Record(FString::Printf(TEXT("Cooked grenade: initial Z %.1f, rise %.1f cm, descended=%d, fuse %.2f s, stock used=%d"),
+                GrenadeFirstVZ, GrenadeRise, bGrenadeDescended, FlightTime, StockUsed));
+            Finish(GrenadeFirstVZ > 200 && GrenadeRise > 30 && bGrenadeDescended &&
+                FlightTime > 2.3f && FlightTime < 2.7f && StockUsed == 1);
+        }
+    }
+
     void Tick(UWorld* World, ELevelTick, float)
     {
         if (!World || !World->IsGameWorld() || Step == EStep::Done) return;
@@ -144,6 +218,14 @@ private:
         auto* PC = UGameplayStatics::GetPlayerController(World, 0);
         if (!PC) return;
         const FName Map(*World->GetMapName());
+        if (bVerifyGrenade)
+        {
+            if (Map == TEXT("StartMap") && Step == EStep::FirstMenu &&
+                Click(*World, TEXT("WBP_StartMap_C"), TEXT("StartButton"), EStep::Waves))
+                Record(TEXT("Grenade probe: StartMap StartButton -> GameMap"));
+            else if (Map == TEXT("GameMap")) VerifyGrenade(*World, *PC);
+            return;
+        }
         if (Map == TEXT("StartMap"))
         {
             if (!PC->bShowMouseCursor) return;

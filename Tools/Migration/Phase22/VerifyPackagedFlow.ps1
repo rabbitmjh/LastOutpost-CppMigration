@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -33,13 +33,24 @@ $userDir = Join-Path $saved "Phase${Phase}FlowProbeUser"
 New-Item -ItemType Directory -Path $userDir -Force | Out-Null
 if (Test-Path -LiteralPath $report) { Clear-Content -LiteralPath $report }
 $arguments = '-NullRHI -unattended -NoSplash -NoSound -UserDir="{0}" -OutpostFlowReport="{1}"' -f $userDir,$report
-if ($Phase -eq 32) { $arguments += ' -OutpostVerifyMouse' }
+if ($Phase -ge 32) { $arguments += ' -OutpostVerifyMouse' }
 try {
     $process = Start-Process -FilePath $probe -WorkingDirectory (Split-Path -Parent $probe) -ArgumentList $arguments -WindowStyle Hidden -PassThru
     if (!$process.WaitForExit(130000)) { Stop-Process -Id $process.Id; throw 'Shipping flow timed out.' }
     Get-Content -LiteralPath $report
     if ($process.ExitCode -or (Get-Content -LiteralPath $report -Tail 1) -ne 'PASS') {
         throw "Shipping flow probe failed ($($process.ExitCode))."
+    }
+    if ($Phase -eq 33) {
+        $grenadeReport = Join-Path $saved 'phase33_packaged_grenade.txt'
+        if (Test-Path -LiteralPath $grenadeReport) { Clear-Content -LiteralPath $grenadeReport }
+        $grenadeArguments = '-NullRHI -unattended -NoSplash -NoSound -UserDir="{0}" -OutpostFlowReport="{1}" -OutpostVerifyGrenade' -f $userDir,$grenadeReport
+        $process = Start-Process -FilePath $probe -WorkingDirectory (Split-Path -Parent $probe) -ArgumentList $grenadeArguments -WindowStyle Hidden -PassThru
+        if (!$process.WaitForExit(125000)) { Stop-Process -Id $process.Id; throw 'Shipping grenade probe timed out.' }
+        Get-Content -LiteralPath $grenadeReport
+        if ($process.ExitCode -or (Get-Content -LiteralPath $grenadeReport -Tail 1) -ne 'PASS') {
+            throw "Shipping grenade probe failed ($($process.ExitCode))."
+        }
     }
 }
 finally {
