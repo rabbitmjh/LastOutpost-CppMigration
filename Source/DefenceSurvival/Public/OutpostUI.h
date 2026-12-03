@@ -17,8 +17,13 @@ class DEFENCESURVIVAL_API AOutpostPlayerController : public APlayerController
     GENERATED_BODY()
 
 public:
+    AOutpostPlayerController();
+
     UPROPERTY(EditDefaultsOnly, Category = "Outpost UI")
     TObjectPtr<UInputMappingContext> GameplayMapping;
+
+    UPROPERTY(EditDefaultsOnly, Category = "Outpost UI")
+    TObjectPtr<UInputMappingContext> MouseLookMapping;
 
     UFUNCTION(BlueprintCallable, Category = "Outpost UI")
     void InitializeNativeGameplayUI();

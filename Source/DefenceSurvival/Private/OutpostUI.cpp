@@ -31,6 +31,13 @@ int32 UIInteger(const UObject* Owner, FName Field)
 }
 }
 
+AOutpostPlayerController::AOutpostPlayerController()
+{
+    static const ConstructorHelpers::FObjectFinder<UInputMappingContext> MouseLook(
+        TEXT("/Game/Inputs/IMC_MouseLook.IMC_MouseLook"));
+    MouseLookMapping = MouseLook.Object;
+}
+
 void AOutpostPlayerController::BeginPlay()
 {
     Super::BeginPlay();
@@ -41,8 +48,14 @@ void AOutpostPlayerController::InitializeNativeGameplayUI()
 {
     if (bGameplayUIInitialized || !IsLocalPlayerController()) return;
     bGameplayUIInitialized = true;
-    if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()); Subsystem && GameplayMapping)
-        Subsystem->AddMappingContext(GameplayMapping, 0);
+    const bool bUsesTouchControls = UsesNativeTouchControls();
+    if (auto* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+    {
+        if (GameplayMapping)
+            Subsystem->AddMappingContext(GameplayMapping, 0);
+        if (!bUsesTouchControls && MouseLookMapping && MouseLookMapping != GameplayMapping)
+            Subsystem->AddMappingContext(MouseLookMapping, 0);
+    }
 
     if (auto* HUD = CreateWidget<UUserWidget>(this, WidgetClass(this, TEXT("WBP UI"))))
     {
@@ -52,7 +65,7 @@ void AOutpostPlayerController::InitializeNativeGameplayUI()
     SetInputMode(FInputModeGameOnly());
     bShowMouseCursor = false;
 
-    if (UsesNativeTouchControls())
+    if (bUsesTouchControls)
         if (auto* Touch = CreateWidget<UUserWidget>(this, Object<UClass>(this, TEXT("Touch Controls Widget Class"))))
             Touch->AddToViewport();
 }

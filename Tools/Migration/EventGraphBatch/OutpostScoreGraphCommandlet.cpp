@@ -165,12 +165,29 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         TEXT("/Game/M4A1/Animations/weapons/AB_M4A1"),
         TEXT("/Game/Weapons/Pistol/Animations/ABP_Weap_Pistol"),
         TEXT("/Game/Weapons/Shotgun/Animations/ABP_Weap_Shotgun")};
+    const bool bAI = FParse::Param(*Params, TEXT("Phase27"));
+    if (bAnimation && bAI) return 11;
+    const TSet<FString> AIScope{
+        TEXT("/Game/Blueprints/Drone/AIC_Drone"),
+        TEXT("/Game/Blueprints/Drone/BP_Drone"),
+        TEXT("/Game/Blueprints/Drone/BTService_FindTarget_Drone"),
+        TEXT("/Game/Blueprints/Drone/BTT_AutoAttack"),
+        TEXT("/Game/Blueprints/Drone/BTT_FlyToTarget"),
+        TEXT("/Game/Blueprints/Monsters/AIC_Monster"),
+        TEXT("/Game/Blueprints/Monsters/BP_MonsterBase"),
+        TEXT("/Game/Blueprints/Monsters/BTDecorator_InAttackRange"),
+        TEXT("/Game/Blueprints/Monsters/BTService_FindTarget_Monster"),
+        TEXT("/Game/Blueprints/Monsters/BTTask_Attack"),
+        TEXT("/Game/Blueprints/Monsters/Lizard/Dragonide/BP_Dragonide"),
+        TEXT("/Game/Blueprints/Monsters/Lizard/Dragonide/BP_Dragonide_Weapon"),
+        TEXT("/Game/Blueprints/Monsters/Skeleton/BP_Skeleton"),
+        TEXT("/Game/Blueprints/ObjectPool/BP_MonsterPool")};
     const TSet<FString> GameplayScope{
         TEXT("/Game/Blueprints/AirStrike/BP_AirStrike"),
         TEXT("/Game/Blueprints/Wave/BP_WaveManager"),
         TEXT("/Game/Blueprints/weapons/BP_BaseWeapon"),
         TEXT("/Game/Blueprints/weapons/Grenade/BP_Grenade")};
-    const auto& Scope = bAnimation ? AnimationScope : GameplayScope;
+    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : GameplayScope;
     for (const FString& Package : Seed)
     {
         if (!Scope.Contains(Package)) continue;
@@ -205,8 +222,10 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         Plan += FString::Printf(TEXT("%s\t%s\t%d\t%d\n"), *Edit.Asset->GetOutermost()->GetName(),
             Edit.Asset->IsA<UWorld>() ? TEXT("umap") : TEXT("uasset"), Before, Before - Edit.Removed.Num());
     }
-    const FString PlanPath = FPaths::ProjectSavedDir() / (bAnimation ? TEXT("phase26_plan.tsv") : TEXT("eventgraph_batch_plan.tsv"));
+    const TCHAR* PlanFilename = bAnimation ? TEXT("phase26_plan.tsv") : bAI ? TEXT("phase27_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
+    const FString PlanPath = FPaths::ProjectSavedDir() / PlanFilename;
     if (bAnimation && (Edits.Num() != 8 || Total != 208)) return 10;
+    if (bAI && (Edits.Num() != 14 || Total != 303)) return 12;
     const bool bSave = Params.Contains(TEXT("SaveEventGraphBatch"));
     if (bSave)
     {

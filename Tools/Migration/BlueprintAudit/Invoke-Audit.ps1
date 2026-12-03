@@ -3,7 +3,8 @@ param(
     [string] $Engine = 'C:/Program Files/Epic Games/UE_5.8/Engine',
     [string] $CommandletSource = $PSScriptRoot,
     [ValidateSet('Audit', 'Inspect', 'DryRun')] [string] $Mode = 'Audit',
-    [switch] $Phase26
+    [switch] $Phase26,
+    [switch] $Phase27
 )
 $ErrorActionPreference = 'Stop'
 $seed = (Resolve-Path -LiteralPath $PackageSeed).Path
@@ -44,6 +45,7 @@ try {
     $arguments = '"{0}" -run=OutpostScoreGraph -unattended -NullRHI -NoSound -EnablePlugins=AudioModulation -abslog="{1}"' -f $project,$log
     if ($Mode -ne 'Audit') { $arguments += " -$Mode" }
     if ($Phase26) { $arguments += " -Phase26" }
+    if ($Phase27) { $arguments += " -Phase27" }
     $process = Start-Process -FilePath (Join-Path $Engine 'Binaries/Win64/UnrealEditor-Cmd.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()
     if ($process.ExitCode -or ($Mode -eq 'Audit' -and !(Test-Path -LiteralPath $output))) { throw "Blueprint audit failed ($($process.ExitCode)). See $log." }

@@ -1,3 +1,5 @@
+param([ValidateSet(26, 27)] [int] $Phase = 26)
+
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $saved = Join-Path $root 'Saved'
@@ -7,16 +9,16 @@ $editor = 'C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor
 function Invoke-CombatProbe([string] $Name) {
     $probe = (Join-Path $saved "phase16_$Name.py").Replace('\', '/')
     $report = Join-Path $saved "phase16_${Name}_native.jsonl"
-    $log = Join-Path $saved "Logs/Phase26_$Name.log"
+    $log = Join-Path $saved "Logs/Phase${Phase}_$Name.log"
     $before = if (Test-Path -LiteralPath $report) { @(Get-Content -LiteralPath $report).Count } else { 0 }
     $options = '"{0}" /Game/Maps/GameMap -unattended -NullRHI -NoSound -EnablePlugins=PythonScriptPlugin,AudioModulation -ExecutePythonScript="{1}" -abslog="{2}"' -f $project,$probe,$log
     $process = Start-Process -FilePath $editor -ArgumentList $options -WindowStyle Hidden -PassThru
-    if (!$process.WaitForExit(120000)) { Stop-Process -Id $process.Id; throw "Phase 26 $Name probe timed out." }
-    if ($process.ExitCode) { throw "Phase 26 $Name probe failed. See $log" }
+    if (!$process.WaitForExit(120000)) { Stop-Process -Id $process.Id; throw "Phase $Phase $Name probe timed out." }
+    if ($process.ExitCode) { throw "Phase $Phase $Name probe failed. See $log" }
     $fresh = @(Get-Content -LiteralPath $report | Select-Object -Skip $before)
     $rows = @($fresh | ConvertFrom-Json)
-    if (!$rows.Count -or @($rows | Where-Object error).Count) { throw "Phase 26 $Name probe returned no usable results. See $report" }
-    $fresh | Set-Content -LiteralPath (Join-Path $saved "phase26_$Name.jsonl") -Encoding utf8NoBOM
+    if (!$rows.Count -or @($rows | Where-Object error).Count) { throw "Phase $Phase $Name probe returned no usable results. See $report" }
+    $fresh | Set-Content -LiteralPath (Join-Path $saved "phase${Phase}_$Name.jsonl") -Encoding utf8NoBOM
     $rows
 }
 
@@ -37,4 +39,4 @@ if ($drone.Count -ne 1 -or !$drone[0].behavior_running -or !$drone[0].moved -or 
     !$drone[0].exited -or $drone[0].hp_after -ne 490) {
     throw 'Drone follow, fire or overlap checks failed.'
 }
-Write-Output 'Phase 26 monster and drone combat checks passed.'
+Write-Output "Phase $Phase monster and drone combat checks passed."
