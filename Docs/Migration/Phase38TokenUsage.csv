@@ -1,0 +1,8 @@
+"source","response_number","input_tokens","cached_input_tokens","output_tokens","reasoning_output_tokens","total_tokens"
+"approval_review","1","67269","59648","93","24","67362"
+"approval_review","2","69268","67072","85","16","69353"
+"approval_review","3","74045","69120","126","51","74171"
+"approval_review","4","82569","73856","92","19","82661"
+"approval_review","5","86262","82432","102","22","86364"
+"approval_review","6","90796","86144","91","21","90887"
+"approval_review","7","93318","90624","92","17","93410"

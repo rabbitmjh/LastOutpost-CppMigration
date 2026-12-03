@@ -117,8 +117,11 @@ void AOutpostWeapon::TraceNativeRound(ACharacter& Shooter)
 
     Write<FBoolProperty>(&Shooter, TEXT("isShooting"), true);
     if (MuzzleEffect)
+    {
+        const FRotator FlashRotation = Flag(&Shooter, TEXT("isAiming")) ? ViewRotation : Gun->GetSocketRotation(TEXT("Muzzle"));
         UGameplayStatics::SpawnEmitterAttached(MuzzleEffect, Gun, TEXT("Muzzle"), Muzzle,
-            Gun->GetSocketRotation(TEXT("Muzzle")), EAttachLocation::KeepWorldPosition);
+            FlashRotation, EAttachLocation::KeepWorldPosition);
+    }
     if (auto* Sound = Object<USoundBase>(this, TEXT("shootEffectSound")))
         UGameplayStatics::PlaySoundAtLocation(this, Sound, Gun->GetComponentLocation());
 
@@ -262,6 +265,24 @@ void AOutpostWeapon::SetNativeCarriedPhysics(bool bCarried)
         Gun->SetCollisionEnabled(bCarried ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
     }
     SetActorEnableCollision(!bCarried);
+}
+
+void AOutpostWeapon::AlignNativeSight(const FRotator& ViewRotation, const UCameraComponent& Scope)
+{
+    const auto* Root = GetRootComponent();
+    if (!Root) return;
+    if (!UnaimedRelativeRotation.IsSet()) UnaimedRelativeRotation = Root->GetRelativeRotation();
+
+    // Retain the asset's sight-to-weapon offset while turning its sight toward the reticle.
+    const FQuat SightInWeapon = GetActorQuat().Inverse() * Scope.GetComponentQuat();
+    SetActorRotation(ViewRotation.Quaternion() * SightInWeapon.Inverse(), ETeleportType::TeleportPhysics);
+}
+
+void AOutpostWeapon::RestoreNativeSight()
+{
+    if (!UnaimedRelativeRotation.IsSet()) return;
+    SetActorRelativeRotation(UnaimedRelativeRotation.GetValue(), false, nullptr, ETeleportType::TeleportPhysics);
+    UnaimedRelativeRotation.Reset();
 }
 
 void AOutpostWeapon::FinishNativeGroundSettle()

@@ -78,7 +78,12 @@ void AOutpostPlayerCharacter::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     Write<FDoubleProperty>(this, TEXT("deltaTime"), static_cast<double>(DeltaSeconds));
     UpdateNativeFootsteps();
-    if (Flag(this, TEXT("isDead"))) return;
+    if (Flag(this, TEXT("isDead")))
+    {
+        if (auto* Weapon = SightAlignedWeapon.Get()) Weapon->RestoreNativeSight();
+        SightAlignedWeapon.Reset();
+        return;
+    }
     UpdateNativeAimOffsets();
     UpdateNativeFirstPersonCamera();
     ScanNativePickup();
@@ -307,20 +312,27 @@ void AOutpostPlayerCharacter::UpdateNativeAimOffsets()
 
 void AOutpostPlayerCharacter::UpdateNativeFirstPersonCamera()
 {
-    auto* Weapon = Object<AActor>(this, TEXT("ActiveWeapon"));
+    auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"));
     auto* Camera = Object<UCameraComponent>(this, TEXT("FPS_Camera"));
-    if (!Weapon || !Camera) return;
+    if (!Camera) return;
+
+    const bool bAiming = Flag(this, TEXT("isAiming"));
+    const auto* Scope = bAiming ? Object<UCameraComponent>(Weapon, TEXT("ScopeCamera")) : nullptr;
+    if (auto* Previous = SightAlignedWeapon.Get(); Previous && (!Scope || Previous != Weapon))
+    {
+        Previous->RestoreNativeSight();
+        SightAlignedWeapon.Reset();
+    }
+    if (!Weapon) return;
 
     const double Delta = Number(this, TEXT("deltaTime"));
-    const bool bAiming = Flag(this, TEXT("isAiming"));
-    if (bAiming)
+    if (Scope)
     {
-        if (auto* Scope = Object<UCameraComponent>(Weapon, TEXT("ScopeCamera")))
-        {
-            const FVector Location = FMath::VInterpTo(Camera->GetComponentLocation(), Scope->GetComponentLocation(), Delta, 5.0);
-            Camera->SetWorldTransform(FTransform(Scope->GetComponentQuat(), Location));
-            Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, Scope->FieldOfView, Delta, 5.0));
-        }
+        Weapon->AlignNativeSight(GetViewRotation(), *Scope);
+        SightAlignedWeapon = Weapon;
+        const FVector Location = FMath::VInterpTo(Camera->GetComponentLocation(), Scope->GetComponentLocation(), Delta, 5.0);
+        Camera->SetWorldTransform(FTransform(Scope->GetComponentQuat(), Location));
+        Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, Scope->FieldOfView, Delta, 5.0));
     }
     else if (const auto* Home = Structure<FTransform>(this, TEXT("FPS_cameraLocation")))
     {
@@ -430,6 +442,7 @@ void AOutpostPlayerCharacter::AttachNativeWeapon()
     using namespace OutpostBlueprint;
     auto* Weapon = Object<AOutpostWeapon>(this, TEXT("TargetWeapon"));
     if (!IsValid(Weapon)) return;
+    Weapon->RestoreNativeSight();
     Weapon->SetNativeCarriedPhysics(true);
     const FAttachmentTransformRules AttachRules(
         EAttachmentRule::SnapToTarget, EAttachmentRule::SnapToTarget, EAttachmentRule::KeepWorld, true);
@@ -457,6 +470,7 @@ void AOutpostPlayerCharacter::HolsterNativeWeapon()
     using namespace OutpostBlueprint;
     auto* Weapon = Object<AOutpostWeapon>(this, TEXT("ActiveWeapon"));
     if (!IsValid(Weapon)) return;
+    Weapon->RestoreNativeSight();
     if (Flag(this, TEXT("IsSelectingWeapon")))
     {
         Weapon->SetActorHiddenInGame(true);

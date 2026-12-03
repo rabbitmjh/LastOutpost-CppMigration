@@ -1,4 +1,4 @@
-param([ValidateSet(22, 32, 33, 37)] [int] $Phase = 22)
+param([ValidateSet(22, 32, 33, 37, 38)] [int] $Phase = 22)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
@@ -34,6 +34,7 @@ New-Item -ItemType Directory -Path $userDir -Force | Out-Null
 if (Test-Path -LiteralPath $report) { Clear-Content -LiteralPath $report }
 $arguments = '-NullRHI -unattended -NoSplash -NoSound -UserDir="{0}" -OutpostFlowReport="{1}"' -f $userDir,$report
 if ($Phase -ge 32) { $arguments += ' -OutpostVerifyMouse' }
+if ($Phase -eq 38) { $arguments += ' -OutpostVerifyAim' }
 try {
     $process = Start-Process -FilePath $probe -WorkingDirectory (Split-Path -Parent $probe) -ArgumentList $arguments -WindowStyle Hidden -PassThru
     if (!$process.WaitForExit(130000)) { Stop-Process -Id $process.Id; throw 'Shipping flow timed out.' }

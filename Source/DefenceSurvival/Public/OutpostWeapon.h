@@ -34,6 +34,8 @@ public:
     void InitializeNativeWeaponPhysics();
 
     void SetNativeCarriedPhysics(bool bCarried);
+    void AlignNativeSight(const FRotator& ViewRotation, const UCameraComponent& Scope);
+    void RestoreNativeSight();
 
     UFUNCTION(BlueprintCallable, Category = "Weapon")
     void PlayNativeShootingMontages();
@@ -69,5 +71,6 @@ private:
     FTimerHandle GroundSettleTimer;
     FTimerHandle FireTimer;
     bool bInitializedNativePhysics = false;
+    TOptional<FRotator> UnaimedRelativeRotation;
     TWeakObjectPtr<ACharacter> ReloadingCharacter;
 };

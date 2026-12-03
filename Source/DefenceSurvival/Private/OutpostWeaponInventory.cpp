@@ -255,6 +255,7 @@ void AOutpostPlayerCharacter::DropNativeWeapon(AOutpostWeapon* Weapon)
     if (Object<AOutpostWeapon>(this, ActiveWeaponField) == Weapon) SetObject(this, ActiveWeaponField, nullptr);
     RemoveFromInventory(*this, *Weapon);
 
+    Weapon->RestoreNativeSight();
     Weapon->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
     const FName Socket = Read<FNameProperty, FName>(Weapon, TEXT("socket_weapon"), NAME_None);
     Weapon->SetActorTransform(GetMesh()->GetSocketTransform(Socket), false, nullptr, ETeleportType::TeleportPhysics);

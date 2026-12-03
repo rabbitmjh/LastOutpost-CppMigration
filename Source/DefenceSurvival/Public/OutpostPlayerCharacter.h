@@ -136,6 +136,7 @@ protected:
 private:
     void UpdateNativeFootsteps();
     void PlayNativeFootstep();
+    TWeakObjectPtr<AOutpostWeapon> SightAlignedWeapon;
 
     UPROPERTY(EditDefaultsOnly, Category = "Player")
     TObjectPtr<class USoundBase> FootstepSound;

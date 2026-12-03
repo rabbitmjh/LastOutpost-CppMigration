@@ -2,6 +2,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Camera/CameraComponent.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
@@ -37,6 +38,7 @@ public:
         {
             StartTime = FPlatformTime::Seconds();
             bVerifyMouse = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyMouse"));
+            bVerifyAim = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyAim"));
             bVerifyGrenade = FParse::Param(FCommandLine::Get(), TEXT("OutpostVerifyGrenade"));
             TickHook = FWorldDelegates::OnWorldPostActorTick.AddRaw(this, &FOutpostFlowProbeModule::Tick);
         }
@@ -61,6 +63,10 @@ private:
     FRotator InitialLook;
     double MouseCheckStarted = 0;
     double MouseSentAt = 0;
+    bool bVerifyAim = false;
+    bool bAimPassed = false;
+    bool bFirstPersonRequested = false;
+    float AimRequestedAt = 0.0f;
     enum class EGrenadeStep { Select, Aim, Release, Flight };
     EGrenadeStep GrenadeStep = EGrenadeStep::Select;
     bool bVerifyGrenade = false;
@@ -145,6 +151,47 @@ private:
             Finish(false);
         }
         return false;
+    }
+
+    bool VerifyAim(APlayerController& PC, APawn& Player)
+    {
+        using namespace OutpostBlueprint;
+        auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC.GetLocalPlayer());
+        auto* Camera = Object<UCameraComponent>(&Player, TEXT("FPS_Camera"));
+        const auto* Scope = Object<UCameraComponent>(Object<AActor>(&Player, TEXT("ActiveWeapon")), TEXT("ScopeCamera"));
+        const float Now = Player.GetWorld()->GetTimeSeconds();
+        if (!Input || !Camera || !Scope || Now < 2.0f ||
+            Flag(&Player, TEXT("IsSelectingWeapon")) || Flag(&Player, TEXT("isHolstering?"))) return false;
+        if (!bFirstPersonRequested)
+        {
+            static const auto* Switch = LoadObject<UInputAction>(nullptr,
+                TEXT("/Game/Inputs/Actions/IA_SwitchCamera.IA_SwitchCamera"));
+            if (!Switch) { Finish(false); return false; }
+            Input->InjectInputForAction(Switch, FInputActionValue(true), {}, {});
+            bFirstPersonRequested = true;
+            return false;
+        }
+        if (Object<UCameraComponent>(&Player, TEXT("CameraActive")) != Camera) return false;
+        if (AimRequestedAt == 0.0f)
+        {
+            static const auto* Aim = LoadObject<UInputAction>(nullptr, TEXT("/Game/Inputs/Actions/IA_Aiming.IA_Aiming"));
+            if (!Aim) { Finish(false); return false; }
+            Input->InjectInputForAction(Aim, FInputActionValue(true), {}, {});
+            AimRequestedAt = Now;
+            return false;
+        }
+        if (Now - AimRequestedAt < 0.75f) return false;
+
+        FVector Origin;
+        FRotator ViewRotation;
+        PC.GetPlayerViewPoint(Origin, ViewRotation);
+        const double Alignment = FVector::DotProduct(ViewRotation.Vector(), Scope->GetForwardVector());
+        const double Error = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Alignment, -1.0, 1.0)));
+        const bool bAiming = Flag(&Player, TEXT("isAiming"));
+        Record(FString::Printf(TEXT("Cooked rifle ADS: aiming=%d, view-to-scope error %.3f degrees"), bAiming, Error));
+        bAimPassed = bAiming && Camera->bUsePawnControlRotation && Error < 0.5;
+        if (!bAimPassed) Finish(false);
+        return bAimPassed;
     }
 
     void VerifyGrenade(UWorld& World, APlayerController& PC)
@@ -249,6 +296,7 @@ private:
             {
                 Player->SetCanBeDamaged(false);
                 if (bVerifyMouse && !bMousePassed && !VerifyMouse(*PC)) return;
+                if (bVerifyAim && !bAimPassed && !VerifyAim(*PC, *Player)) return;
                 UGameplayStatics::SetGlobalTimeDilation(World, 5.0f);
                 TSet<TWeakObjectPtr<AOutpostMonster>> Current;
                 for (TActorIterator<AOutpostMonster> Monster(World); Monster; ++Monster)
