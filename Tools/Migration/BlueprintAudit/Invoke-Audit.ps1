@@ -7,6 +7,7 @@ param(
     [switch] $Phase27,
     [switch] $Phase28,
     [switch] $Phase29,
+    [switch] $Phase30,
     [switch] $VerifyWorldLayout
 )
 $ErrorActionPreference = 'Stop'
@@ -52,6 +53,7 @@ try {
     if ($Phase28) { $arguments += " -Phase28" }
     if ($Phase29) { $arguments += " -Phase29" }
     if ($VerifyWorldLayout) { $arguments += " -VerifyWorldLayout" }
+    if ($Phase30) { $arguments += " -Phase30" }
     $process = Start-Process -FilePath (Join-Path $Engine 'Binaries/Win64/UnrealEditor-Cmd.exe') -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()
     if ($process.ExitCode -or ($Mode -eq 'Audit' -and !(Test-Path -LiteralPath $output))) { throw "Blueprint audit failed ($($process.ExitCode)). See $log." }

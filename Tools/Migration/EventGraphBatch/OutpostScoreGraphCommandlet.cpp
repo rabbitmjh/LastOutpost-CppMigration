@@ -37,6 +37,8 @@ void QueueReferences(const UEdGraphNode& Node, const TMap<FName, UEdGraphNode*>&
         if (auto* const* Event = Events.Find(Name)) Pending.Add(*Event);
     };
     if (const auto* Call = Cast<UK2Node_CallFunction>(&Node)) Queue(Call->FunctionReference.GetMemberName());
+    if (const auto* Event = Cast<UK2Node_Event>(&Node); Event && !Event->IsA<UK2Node_CustomEvent>())
+        Queue(Event->EventReference.GetMemberName());
     if (const auto* Delegate = Cast<UK2Node_CreateDelegate>(&Node)) Queue(Delegate->GetFunctionName());
     for (const auto* Pin : Node.Pins)
         if (!Pin->DefaultValue.IsEmpty()) Queue(FName(*Pin->DefaultValue));
@@ -138,7 +140,7 @@ bool HasLinkedExec(const UEdGraphNode& Node)
     return false;
 }
 
-bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetRegistry& Registry, TArray<FEdit>& Edits)
+bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetRegistry& Registry, TArray<FEdit>& Edits, bool bAuditRemaining)
 {
     TArray<UEdGraphNode*> Pending;
     TMap<FName, UEdGraphNode*> Eligible;
@@ -149,7 +151,7 @@ bool BuildEdit(UObject& Asset, UBlueprint& Blueprint, UEdGraph& Graph, IAssetReg
         {
             if (Event->IsA<UK2Node_CustomEvent>())
             {
-                if (IsLegacyEvent(Blueprint.GetFName(), Event->GetFunctionName()) && !HasLinkedExec(*Event))
+                if (bAuditRemaining || (IsLegacyEvent(Blueprint.GetFName(), Event->GetFunctionName()) && !HasLinkedExec(*Event)))
                     Eligible.Add(Event->GetFunctionName(), Node);
                 else
                     Pending.Add(Node);
@@ -242,14 +244,22 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     const bool bAI = FParse::Param(*Params, TEXT("Phase27"));
     const bool bUI = FParse::Param(*Params, TEXT("Phase28"));
     const bool bWorld = FParse::Param(*Params, TEXT("Phase29"));
+    const bool bRemaining = FParse::Param(*Params, TEXT("Phase30"));
     const bool bVerifyWorldLayout = bWorld && FParse::Param(*Params, TEXT("VerifyWorldLayout"));
-    if (static_cast<int32>(bAnimation) + bAI + bUI + bWorld > 1) return 11;
+    if (static_cast<int32>(bAnimation) + bAI + bUI + bWorld + bRemaining > 1) return 11;
     if (bWorld)
     {
         const FString GameMapFilename = FPackageName::LongPackageNameToFilename(
             TEXT("/Game/Maps/GameMap"), FPackageName::GetMapPackageExtension());
         if (!FEditorFileUtils::LoadMap(FPaths::ConvertRelativePathToFull(GameMapFilename), false, false)) return 22;
     }
+    const TSet<FString> RemainingScope{
+        TEXT("/Game/Blueprints/Drone/BP_Drone"),
+        TEXT("/Game/Blueprints/Monsters/BP_MonsterBase"),
+        TEXT("/Game/Blueprints/Player/BP_Character"),
+        TEXT("/Game/Blueprints/UI/WBP_HPBar"),
+        TEXT("/Game/Blueprints/UI/WBP_UI"),
+        TEXT("/Game/Blueprints/weapons/BP_BaseWeapon")};
     const TSet<FString> WorldScope{
         TEXT("/Game/Blueprints/AirStrike/BP_AirStrikePreview"),
         TEXT("/Game/Blueprints/Lights/BP_FloodLight"),
@@ -295,7 +305,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         TEXT("/Game/Blueprints/Wave/BP_WaveManager"),
         TEXT("/Game/Blueprints/weapons/BP_BaseWeapon"),
         TEXT("/Game/Blueprints/weapons/Grenade/BP_Grenade")};
-    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : bUI ? UIScope : bWorld ? WorldScope : GameplayScope;
+    const auto& Scope = bAnimation ? AnimationScope : bAI ? AIScope : bUI ? UIScope : bWorld ? WorldScope : bRemaining ? RemainingScope : GameplayScope;
     for (const FString& Package : Seed)
     {
         if (!Scope.Contains(Package)) continue;
@@ -316,7 +326,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
                     ++Reviewed;
                     if (bVerifyWorldLayout)
                         Edits.Add(FEdit{Blueprint, Asset, Graph, {}});
-                    else if (!BuildEdit(*Asset, *Blueprint, *Graph, Registry, Edits)) return 3;
+                    else if (!BuildEdit(*Asset, *Blueprint, *Graph, Registry, Edits, bRemaining)) return 3;
                 }
         }
     }
@@ -342,22 +352,23 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
             Edit.Asset->IsA<UWorld>() ? TEXT("umap") : TEXT("uasset"), Before, Before - Edit.Removed.Num());
     }
     const TCHAR* PlanFilename = bAnimation ? TEXT("phase26_plan.tsv") : bAI ? TEXT("phase27_plan.tsv") :
-        bUI ? TEXT("phase28_plan.tsv") : bWorld ? TEXT("phase29_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
+        bUI ? TEXT("phase28_plan.tsv") : bWorld ? TEXT("phase29_plan.tsv") :
+        bRemaining ? TEXT("phase30_plan.tsv") : TEXT("eventgraph_batch_plan.tsv");
     const FString PlanPath = FPaths::ProjectSavedDir() / PlanFilename;
     if (bAnimation && (Edits.Num() != 8 || Total != 208)) return 10;
     if (bAI && (Edits.Num() != 14 || Total != 303)) return 12;
     if (bUI && (Edits.Num() != 13 || Total != 344)) return 13;
     if (bWorld && (Edits.Num() != 10 || Total != 85)) return 17;
     const bool bSave = Params.Contains(TEXT("SaveEventGraphBatch"));
-    const FString LayoutPath = FPaths::ProjectSavedDir() / TEXT("phase28_widget_layout.tsv");
-    const FString LayoutBefore = bUI ? WidgetLayout(Edits) : FString();
+    const FString LayoutPath = FPaths::ProjectSavedDir() / (bRemaining ? TEXT("phase30_widget_layout.tsv") : TEXT("phase28_widget_layout.tsv"));
+    const FString LayoutBefore = (bUI || bRemaining) ? WidgetLayout(Edits) : FString();
     const FString WorldBefore = bWorld ? WorldLayout(Edits) : FString();
     if (bSave)
     {
         FString DryPlan;
         if (!FFileHelper::LoadFileToString(DryPlan, *PlanPath) || DryPlan != Plan) return 4;
         FString DryLayout;
-        if (bUI && (!FFileHelper::LoadFileToString(DryLayout, *LayoutPath) || DryLayout != LayoutBefore)) return 14;
+        if ((bUI || bRemaining) && (!FFileHelper::LoadFileToString(DryLayout, *LayoutPath) || DryLayout != LayoutBefore)) return 14;
         if (bWorld && (!FFileHelper::LoadFileToString(DryLayout, *WorldLayoutPath) || DryLayout != WorldBefore)) return 19;
     }
 
@@ -373,7 +384,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
             return 5;
         }
     }
-    if (bUI && (LayoutBefore.IsEmpty() || LayoutBefore != WidgetLayout(Edits))) return 15;
+    if ((bUI || bRemaining) && (LayoutBefore.IsEmpty() || LayoutBefore != WidgetLayout(Edits))) return 15;
     if (bWorld && (WorldBefore.IsEmpty() || WorldBefore != WorldLayout(Edits))) return 20;
     if (bSave)
     {
@@ -382,7 +393,7 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     }
     else
     {
-        if (bUI && !FFileHelper::SaveStringToFile(LayoutBefore, *LayoutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 16;
+        if ((bUI || bRemaining) && !FFileHelper::SaveStringToFile(LayoutBefore, *LayoutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 16;
         if (bWorld && !FFileHelper::SaveStringToFile(WorldBefore, *WorldLayoutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 21;
         if (!FFileHelper::SaveStringToFile(Plan, *PlanPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) return 7;
     }

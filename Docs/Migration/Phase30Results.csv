@@ -1,0 +1,6 @@
+"Asset","Before","After","Removed"
+"/Game/Blueprints/Drone/BP_Drone","10","0","10"
+"/Game/Blueprints/Monsters/BP_MonsterBase","26","25","1"
+"/Game/Blueprints/Player/BP_Character","55","25","30"
+"/Game/Blueprints/UI/WBP_UI","41","0","41"
+"/Game/Blueprints/weapons/BP_BaseWeapon","14","2","12"
