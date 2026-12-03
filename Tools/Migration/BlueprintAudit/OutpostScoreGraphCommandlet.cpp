@@ -13,6 +13,8 @@
 #include "Engine/LevelScriptBlueprint.h"
 #include "Engine/World.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CreateDelegate.h"
+#include "Misc/Parse.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -70,7 +72,7 @@ namespace
             *FString::Join(Steps, TEXT(" | ")));
     }
 
-    void AddBlueprint(const FString& Asset, UBlueprint& BP, FString& Output)
+    void AddBlueprint(const FString& Asset, UBlueprint& BP, FString& Output, bool bFinalAudit)
     {
         Output += FString::Printf(TEXT("%s\t%s\t\t\t%s\n"), *Asset, *BP.GetClass()->GetName(), *GetPathNameSafe(BP.ParentClass));
         if (const auto* Widget = Cast<UWidgetBlueprint>(&BP))
@@ -105,6 +107,32 @@ namespace
                     Output += FString::Printf(TEXT("%s\tDelegate\t%s\t%s\t%s\n"), *Asset, *Graph->GetName(),
                         *NodeId, *Clean(Node->GetNodeTitle(ENodeTitleType::ListView).ToString()));
                 const auto* Call = Cast<UK2Node_CallFunction>(Node);
+                if (bFinalAudit)
+                {
+                    if (Call)
+                    {
+                        const auto* Target = Call->GetTargetFunction();
+                        Output += FString::Printf(TEXT("%s\t%s\t%s\t%s\t%s\n"), *Asset,
+                            Target ? TEXT("ResolvedCall") : TEXT("UnresolvedCall"),
+                            *Graph->GetName(), *NodeId, *Clean(CallName(*Call)));
+                    }
+                    if (const auto* Delegate = Cast<UK2Node_CreateDelegate>(Node))
+                    {
+                        Output += FString::Printf(TEXT("%s\tDelegateMember\t%s\t%s\t%s\n"), *Asset,
+                            *Graph->GetName(), *NodeId, *Delegate->GetFunctionName().ToString());
+                    }
+                    for (const auto* Pin : Node->Pins)
+                    {
+                        const bool bFunctionName = Pin->PinType.PinCategory == TEXT("string") &&
+                            Pin->PinName == TEXT("FunctionName");
+                        if (Pin->Direction == EGPD_Input && Pin->LinkedTo.IsEmpty() &&
+                            (Pin->PinType.PinCategory == TEXT("name") || bFunctionName) && !Pin->DefaultValue.IsEmpty())
+                        {
+                            Output += FString::Printf(TEXT("%s\tNameLiteral\t%s\t%s\t%s\n"), *Asset,
+                                *Graph->GetName(), *NodeId, *Clean(Pin->DefaultValue));
+                        }
+                    }
+                }
                 if (Call && Call->IsNodePure())
                     Output += FString::Printf(TEXT("%s\tPureCall\t%s\t%s\t%s\n"), *Asset, *Graph->GetName(),
                         *NodeId, *Clean(CallName(*Call)));
@@ -126,6 +154,7 @@ namespace
 
 int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
 {
+    const bool bFinalAudit = FParse::Param(*Params, TEXT("Phase31"));
     IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
     Registry.SearchAllAssets(true);
     TArray<FAssetData> Assets;
@@ -172,14 +201,14 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
         Output += FString::Printf(TEXT("%s\tPackage\t\t%s\t\n"), *Package, *Kind);
         if (Kind.EndsWith(TEXT("Blueprint")))
         {
-            if (auto* BP = Cast<UBlueprint>(Asset.GetAsset())) AddBlueprint(Package, *BP, Output);
+            if (auto* BP = Cast<UBlueprint>(Asset.GetAsset())) AddBlueprint(Package, *BP, Output, bFinalAudit);
             else Output += FString::Printf(TEXT("%s\tRegistryOnly\t\t\t%s\n"), *Package, *Kind);
         }
         else if (Kind == TEXT("World") && Package.StartsWith(TEXT("/Game/Maps/")))
         {
             if (const auto* World = Cast<UWorld>(Asset.GetAsset()); World && World->PersistentLevel)
             {
-                if (auto* BP = World->PersistentLevel->GetLevelScriptBlueprint(true)) AddBlueprint(Package, *BP, Output);
+                if (auto* BP = World->PersistentLevel->GetLevelScriptBlueprint(true)) AddBlueprint(Package, *BP, Output, bFinalAudit);
                 else Output += FString::Printf(TEXT("%s\tNoLevelBlueprint\t\t\t\n"), *Package);
             }
             else Output += FString::Printf(TEXT("%s\tUnreadMap\t\t\t\n"), *Package);
