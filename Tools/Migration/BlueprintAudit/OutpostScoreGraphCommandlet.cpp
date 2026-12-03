@@ -117,6 +117,8 @@ namespace
                 }
                 Output += FString::Printf(TEXT("%s\tNode\t%s\t%s\t%s\n"),
                     *Asset, *Graph->GetName(), *Node->GetClass()->GetName(), *Clean(Label));
+                Output += FString::Printf(TEXT("%s\tNodeIdentity\t%s\t%s\t%s\n"),
+                    *Asset, *Graph->GetName(), *NodeId, *Node->GetClass()->GetName());
             }
         }
     }
@@ -150,7 +152,23 @@ int32 UOutpostScoreGraphCommandlet::Main(const FString& Params)
     {
         FString Package = Asset.PackageName.ToString();
         const FString Kind = Asset.AssetClassPath.GetAssetName().ToString();
-        if (!CookedPackages.Contains(Asset.PackageName)) continue;
+        const bool bInRuntimeClosure = CookedPackages.Contains(Asset.PackageName);
+        if (Kind.EndsWith(TEXT("Blueprint")) || Kind == TEXT("World"))
+        {
+            Output += FString::Printf(TEXT("%s\tRegistryAsset\t\t%s\t%s\n"),
+                *Package, *Kind, bInRuntimeClosure ? TEXT("InClosure") : TEXT("OutsideClosure"));
+            if (bInRuntimeClosure)
+            {
+                TArray<FName> Referencers;
+                Registry.GetReferencers(Asset.PackageName, Referencers);
+                Referencers.Sort(FNameLexicalLess());
+                for (FName Referencer : Referencers)
+                    if (Referencer.ToString().StartsWith(TEXT("/Game/")))
+                        Output += FString::Printf(TEXT("%s\tReferencer\t\t%s\t%s\n"), *Package,
+                            CookedPackages.Contains(Referencer) ? TEXT("InClosure") : TEXT("OutsideClosure"), *Referencer.ToString());
+            }
+        }
+        if (!bInRuntimeClosure) continue;
         Output += FString::Printf(TEXT("%s\tPackage\t\t%s\t\n"), *Package, *Kind);
         if (Kind.EndsWith(TEXT("Blueprint")))
         {
