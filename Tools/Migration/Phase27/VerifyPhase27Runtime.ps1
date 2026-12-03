@@ -1,4 +1,4 @@
-param([switch] $NavigationOnly, [ValidateSet(27, 29)] [int] $NavigationPhase = 27)
+param([switch] $NavigationOnly, [ValidateSet(27, 29, 36)] [int] $NavigationPhase = 27)
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
