@@ -1,0 +1,5 @@
+"Asset","Before","After","Removed"
+"/Game/Blueprints/AirStrike/BP_AirStrike","54","0","54"
+"/Game/Blueprints/Wave/BP_WaveManager","106","0","106"
+"/Game/Blueprints/weapons/BP_BaseWeapon","175","14","161"
+"/Game/Blueprints/weapons/Grenade/BP_Grenade","45","0","45"
