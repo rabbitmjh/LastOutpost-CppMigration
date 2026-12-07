@@ -9,10 +9,12 @@
 ![Blueprint](https://img.shields.io/badge/Blueprint-1572B6)
 ![Windows](https://img.shields.io/badge/Windows-Win64-0078D6?logo=windows)
 ![Status](https://img.shields.io/badge/Migration-Validated-2EA44F)
+[![Latest release](https://img.shields.io/github/v/release/rabbitmjh/LastOutpost-CppMigration?include_prereleases&label=Release&logo=github)](https://github.com/rabbitmjh/LastOutpost-CppMigration/releases)
 
 > 기존 Blueprint 기반 싱글플레이 TPS 웨이브 디펜스 게임을 UE 5.8.3으로 전환하고, 핵심 게임 로직을 C++로 이식한 AI 활용 프로젝트입니다.
 
-[![Migration](https://img.shields.io/badge/C%2B%2B-이식_브랜치-00599C?style=for-the-badge&logo=github)](https://github.com/rabbitmjh/LastOutpost-CppMigration/tree/cpp-migration)
+[![Download](https://img.shields.io/badge/DOWNLOAD-최신_릴리즈-2EA44F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/rabbitmjh/LastOutpost-CppMigration/releases)
+[![Source](https://img.shields.io/badge/C%2B%2B-소스_코드-00599C?style=for-the-badge&logo=github)](https://github.com/rabbitmjh/LastOutpost-CppMigration/tree/main/Source)
 [![Original](https://img.shields.io/badge/Blueprint-원본_저장소-333333?style=for-the-badge&logo=github)](https://github.com/rabbitmjh/UnrealBlueprintGame)
 [![Gameplay](https://img.shields.io/badge/PLAY-플레이_영상-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=o9ZM2sCo7V4)
 [![Original release](https://img.shields.io/badge/DOWNLOAD-원본_배포판-2EA44F?style=for-the-badge)](https://github.com/rabbitmjh/UnrealBlueprintGame/releases)
@@ -99,10 +101,25 @@ flowchart TD
 
 ## 실행 방법
 
-### C++ 이식본
+### 최신 배포판 (Windows x64)
+
+[Releases](https://github.com/rabbitmjh/LastOutpost-CppMigration/releases)에서 동일한 버전의 배포 ZIP 두 개를 다운로드합니다.
+
+| 파일 | 구성 |
+| --- | --- |
+| `LastOutpost-Cpp-Win64-rc1-Game.zip` | 실행 파일 및 런타임 구성 (122.1 MB) |
+| `LastOutpost-Cpp-Win64-rc1-Data.zip` | 게임 리소스 및 IoStore 데이터 (2,052.8 MB) |
+
+1. 두 ZIP을 모두 다운로드합니다.
+2. 두 파일을 **같은 폴더에 압축 해제**합니다. 폴더 구조를 유지하고 동일 이름의 디렉터리는 합칩니다.
+3. `DefenceSurvival.exe`를 실행합니다.
+
+Windows 64-bit 및 Microsoft Visual C++ Redistributable x64가 필요합니다. 최신 배포 후보의 빌드·검증 범위는 [전체 이식 기록](./Docs/Migration/LastOutpostMigrationSummary.md#41단계-배포-후보-검증)에서 확인할 수 있습니다.
+
+### C++ 이식본 직접 빌드
 
 1. Unreal Engine **5.8.3**, Visual Studio C++ 빌드 도구 및 Windows SDK 설치
-2. 이식 브랜치를 클론
+2. 저장소의 기본 `main` 브랜치를 클론
 
 ```bash
 git clone https://github.com/rabbitmjh/LastOutpost-CppMigration.git
@@ -128,6 +145,7 @@ cd LastOutpost-CppMigration
 | 마우스 좌 / 우클릭 | 사격·투척·폭격 실행 / 조준·폭격 취소 |
 | R · 1~4 | 재장전 · 무기 선택 |
 | Tab · T · F1 | 시점 전환 · 항공폭격 지정 · 조작 안내 |
+| Esc | 일시정지 메뉴 열기 / 닫기 |
 
 ## 문서
 
@@ -139,6 +157,7 @@ cd LastOutpost-CppMigration
 | [점수 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/ScoreMigration.md) | 승리 점수 9건 대조 |
 | [웨이브·풀 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/WavePoolMigration.md) | C++ 설계와 경계 조건 검증 |
 | [AI 이식 CLI](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/AIMigrationTool.md) | 사용 방법 및 토큰 기록 |
+| [전체 이식 및 배포 검증](./Docs/Migration/LastOutpostMigrationSummary.md) | 41단계 작업 이력 및 최신 배포 후보 |
 | [최종 검증](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/FinalValidation.md) | Win64 Shipping, 회귀 검증, 단계별 사용량 |
 | [원본 프로젝트 소개 PDF](https://github.com/rabbitmjh/UnrealBlueprintGame/blob/main/Docs/Last_Outpost_Project_Overview.pdf) | 원본 게임 상세 |
 | [원본 게임 매뉴얼 PDF](https://github.com/rabbitmjh/UnrealBlueprintGame/blob/main/Docs/Last_Outpost_Manual.pdf) | 게임 규칙·조작법 |
