@@ -14,7 +14,7 @@
 
 [![Migration](https://img.shields.io/badge/C%2B%2B-이식_브랜치-00599C?style=for-the-badge&logo=github)](https://github.com/rabbitmjh/LastOutpost-CppMigration/tree/cpp-migration)
 [![Original](https://img.shields.io/badge/Blueprint-원본_저장소-333333?style=for-the-badge&logo=github)](https://github.com/rabbitmjh/UnrealBlueprintGame)
-[![Gameplay](https://img.shields.io/badge/PLAY-원본_플레이_영상-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/cfYMvVJaAmE)
+[![Gameplay](https://img.shields.io/badge/PLAY-플레이_영상-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=o9ZM2sCo7V4)
 [![Original release](https://img.shields.io/badge/DOWNLOAD-원본_배포판-2EA44F?style=for-the-badge)](https://github.com/rabbitmjh/UnrealBlueprintGame/releases)
 
 ## 프로젝트 개요
@@ -24,13 +24,19 @@
 | 항목 | 내용 |
 | --- | --- |
 | 원본 개발 | 2026.07.03 ~ 2026.07.18 · 1인 개발 · UE 5.7.4 Blueprint |
-| C++ 이식 | 2026.12.01 · UE 5.8.3 · C++ + Blueprint |
+| C++ 이식 | 2026.12.01 ~ 2026.12.07 · UE 5.8.3 · C++ + Blueprint |
 | 플랫폼 / 장르 | Windows · 싱글플레이 TPS / Wave Defense |
-| 이식 대상 | 승리 점수, 웨이브 진행, 몬스터 오브젝트 풀 |
+| 이식 대상 | 점수, 웨이브·풀, 플레이어·전투, 지원기, 몬스터 AI, 애니메이션 이벤트, UI·게임 흐름 |
 | AI 활용 | Codex 기반 그래프 분석, 코드 작성, 에셋 연결, 빌드·회귀 검증 및 토큰 기록 |
 | 검증 상태 | 에디터 자동 회귀 검증, Win64 Shipping 패키징 및 기동 확인 |
 
-원본 기준 커밋은 [`d3fb1a9`](https://github.com/rabbitmjh/LastOutpost-CppMigration/commit/d3fb1a948ab6a76bac75f92966153ee71ac0cf67)입니다. `main`은 UE 5.7 Blueprint 기준 게임을 보관하며, 이식된 UE 5.8.3 프로젝트와 검증 문서는 [`cpp-migration`](https://github.com/rabbitmjh/LastOutpost-CppMigration/tree/cpp-migration)에서 확인할 수 있습니다.
+원본 기준 커밋은 [`d3fb1a9`](https://github.com/rabbitmjh/LastOutpost-CppMigration/commit/d3fb1a948ab6a76bac75f92966153ee71ac0cf67)입니다. `main`에 UE 5.8.3 C++ 이식본을 병합했습니다. 원본 Blueprint 게임은 별도 저장소와 기준 커밋에서 확인할 수 있습니다.
+
+## 최신 이식 범위
+
+점수·웨이브·풀에 이어 플레이어 입력·시점·피해, 무기 인벤토리·명중, 수류탄·공습·드론, 몬스터 AI, HUD·메뉴·게임 흐름을 C++로 옮겼습니다. 대체된 Blueprint EventGraph를 참조 감사 후 정리하고 AnimGraph와 포즈·상태 머신을 유지했습니다. 견착 연사, 엄폐 탄착, 수류탄 궤적 및 Esc 일시정지 메뉴까지 구현했습니다.
+
+[전체 41단계 이식·검증 기록](./Docs/Migration/LastOutpostMigrationSummary.md)
 
 ## 핵심 성과
 
@@ -43,7 +49,7 @@
 | 경계 조건 | 스폰 직후 적을 처치하는 시나리오에서도 5웨이브·121개체 활성화 |
 | Windows 배포 | Win64 Shipping 패키징 성공, 기본 런처 및 4개 맵 기동 확인 |
 
-검증은 헤드리스 PIE의 자동 시나리오와 패키지 기동 검사에서 수행했습니다. 패키지 내 전체 직접 플레이와 UI 렌더링은 별도 확인 범위입니다. [최종 검증 기록](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/FinalValidation.md)
+검증은 헤드리스 PIE의 자동 시나리오와 패키지 기동 검사에서 수행했습니다. 현재 배포 후보는 40단계 Shipping 빌드입니다. 41단계의 현재 PC 사전 검증을 통과했으며 별도 Windows PC 실기 검증은 남아 있습니다. [최종 검증 기록](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/FinalValidation.md)
 
 ## C++ 이식과 설계
 
@@ -70,7 +76,7 @@ flowchart TD
     D -->|예| F["다음 웨이브 또는 승리"]
 ```
 
-유효한 스폰 위치나 풀 개체를 얻지 못하면 같은 대기열 항목을 다음 타이머에 다시 처리합니다. [웨이브·풀 구현 및 검증](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/WavePoolMigration.md)
+유효한 스폰 위치나 풀 개체를 얻지 못하면 같은 대기열 항목을 다음 타이머에 다시 처리합니다. [웨이브·풀 구현 및 검증](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/WavePoolMigration.md)
 
 ## AI 활용 및 토큰 기록
 
@@ -81,19 +87,15 @@ flowchart TD
 - 모의 HTTP 응답을 이용한 CLI 테스트 4건 통과
 - 실제 이식은 Codex로 수행했으며 CLI의 유료 API 요청은 실행하지 않았습니다.
 
-| 단계 | 실측 총 토큰 |
-| --- | ---: |
-| 1. 원본 기준 검증 | 9,538,603 |
-| 2. UE 5.8 전환 | 19,883,298 |
-| 3. AI CLI 구현 | 1,899,301 |
-| 4. 점수 이식 | 8,906,995 |
-| 5. 웨이브·풀 이식 | 10,868,654 |
-| 6. 최종 검증 | 9,425,716 |
-| **확인된 합계 (응답 371건)** | **60,522,567** |
+| 구분 | 기록 건수 | 총 토큰 |
+| --- | ---: | ---: |
+| 작업 응답 | 1,885 | 444,060,279 |
+| 자동 승인 검토 | 275 | 25,539,161 |
+| **확인된 기록 합계** | **2,160** | **469,599,440** |
 
-집계 대상은 Codex 응답과 연결된 자동 승인 검토입니다. 입력 60,419,590개 중 캐시 입력은 59,719,680개이며, 출력은 102,977개입니다. 캐시 입력은 입력의 일부입니다. 1단계 선행 클라우드 조사 사용량은 미확인입니다.
+캐시 입력은 463,279,104개이며 입력에 포함됩니다. 1단계 선행 조사 및 일부 후기 작업 응답은 미측정입니다. 전체 사용량이 아닌 보존된 응답별 기록의 합계입니다.
 
-[CLI 사용 방법](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/AIMigrationTool.md) · [단계별 토큰 CSV 및 검증 범위](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/FinalValidation.md#ai-사용량)
+[CLI 사용 방법](./Docs/Migration/AIMigrationTool.md) · [전체 토큰 기록 및 검증 범위](./Docs/Migration/LastOutpostMigrationSummary.md#토큰-사용량)
 
 ## 실행 방법
 
@@ -103,7 +105,7 @@ flowchart TD
 2. 이식 브랜치를 클론
 
 ```bash
-git clone -b cpp-migration https://github.com/rabbitmjh/LastOutpost-CppMigration.git
+git clone https://github.com/rabbitmjh/LastOutpost-CppMigration.git
 cd LastOutpost-CppMigration
 ```
 
@@ -131,12 +133,12 @@ cd LastOutpost-CppMigration
 
 | 문서 | 내용 |
 | --- | --- |
-| [포트폴리오 사례](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/Portfolio.md) | 핵심 구현 및 문제 해결 |
-| [Blueprint 기준 실측](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/Baseline.md) | 점수 산식, 웨이브·풀 원본 실행값 |
-| [UE 5.8 전환](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/UE58Validation.md) | 엔진 전환 및 패키징 검증 |
-| [점수 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/ScoreMigration.md) | 승리 점수 9건 대조 |
-| [웨이브·풀 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/WavePoolMigration.md) | C++ 설계와 경계 조건 검증 |
-| [AI 이식 CLI](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/AIMigrationTool.md) | 사용 방법 및 토큰 기록 |
-| [최종 검증](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/cpp-migration/Docs/Migration/FinalValidation.md) | Win64 Shipping, 회귀 검증, 단계별 사용량 |
+| [포트폴리오 사례](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/Portfolio.md) | 핵심 구현 및 문제 해결 |
+| [Blueprint 기준 실측](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/Baseline.md) | 점수 산식, 웨이브·풀 원본 실행값 |
+| [UE 5.8 전환](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/UE58Validation.md) | 엔진 전환 및 패키징 검증 |
+| [점수 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/ScoreMigration.md) | 승리 점수 9건 대조 |
+| [웨이브·풀 이식](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/WavePoolMigration.md) | C++ 설계와 경계 조건 검증 |
+| [AI 이식 CLI](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/AIMigrationTool.md) | 사용 방법 및 토큰 기록 |
+| [최종 검증](https://github.com/rabbitmjh/LastOutpost-CppMigration/blob/main/Docs/Migration/FinalValidation.md) | Win64 Shipping, 회귀 검증, 단계별 사용량 |
 | [원본 프로젝트 소개 PDF](https://github.com/rabbitmjh/UnrealBlueprintGame/blob/main/Docs/Last_Outpost_Project_Overview.pdf) | 원본 게임 상세 |
 | [원본 게임 매뉴얼 PDF](https://github.com/rabbitmjh/UnrealBlueprintGame/blob/main/Docs/Last_Outpost_Manual.pdf) | 게임 규칙·조작법 |
